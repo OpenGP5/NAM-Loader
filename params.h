@@ -15,4 +15,8 @@
     P(IR,     "IR",        "Cab",  0, 12, 0, GP5_U_CUSTOM,   0)                               /* 0 none, 1..12: cab-NN (1.3) */ \
     P(SLOT,   "Capture",   "Bank", 0, 30, 0, GP5_U_CUSTOM,   0)                               /* 0 built-in, 1..30: tone-NN (1.3.1) */ \
     P(OUTPUT, "Output",    "Tone", 0, 48, 24, GP5_U_CUSTOM,  0)                               /* -12..+12 dB, 0.5 dB steps (1.4) */ \
-    P(INPUT,  "Input",     "Tone", 0, 36, 24, GP5_U_CUSTOM,  GP5_P_DSP)                       /* -12..+6 dB, 0.5 dB steps, on the DSP (1.4) */
+    P(INPUT,  "Input",     "Tone", 0, 36, 24, GP5_U_CUSTOM,  GP5_P_DSP)                       /* -12..+6 dB, 0.5 dB steps, on the DSP (1.4) */ \
+    C(FOOT_MODE, "Foot mode", "Foot", 2, "Bypass|Preset A/B", 0, GP5_P_SAVE)                 /* 0 bypass, 1 preset A/B */ \
+    P(PRESET_A, "A (green)", "Tone", 0, 30, 0, GP5_U_CUSTOM, GP5_P_SAVE)                     /* 0 built-in, 1..30 slot */ \
+    P(PRESET_B, "B (purple)", "Tone", 0, 30, 0, GP5_U_CUSTOM, GP5_P_SAVE)                    /* 0 built-in, 1..30 slot */ \
+    P(ACTIVE_PRESET, "Active preset", "Tone", 0, 1, 0, GP5_U_CUSTOM, GP5_P_READONLY)

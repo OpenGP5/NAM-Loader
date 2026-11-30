@@ -51,13 +51,26 @@ which page you're on.
 | Control | Does |
 |---|---|
 | **Turn PARA** | Switch between the NAM and CAB pages. In a list: move through it |
-| **Push PARA** | On NAM: the 30 capture slots. On CAB: the IRs, with NONE. In a list: load the highlighted one |
+| **Push PARA**                                      | On NAM: the 30 capture slots. On CAB: the IRs, with NONE. In a list: load the highlighted one; in PRESET mode, a NAM selection also updates the active A/B preset |
 | **Hold PARA** | The TONE page of the capture playing: input level, gate, bass, mid, treble and output level |
-| **Foot switch** | Bypass |
-| **Volume knob** | Output level |
+| **Foot switch**                                    | Short press: in BYPASS mode, bypass on/off; in PRESET mode, switch between preset A and B                                                                         |
+| **Hold foot switch**                               | Switch between BYPASS and PRESET modes (0.6 seconds)                                                                                                              |
+| **Hold PARA (while browsing NAM, in PRESET mode)** | Assign the highlighted capture to the active preset without loading it                                                                                            |
+| **Volume knob**                                    | Output level                                                                                                                                                      |
 
-While you browse a list, the capture playing keeps playing; after 5 seconds without turning, the list closes. The
-pedal remembers which capture was playing when you power it off.
+In PRESET mode, the active preset is shown by the footswitch color and the A/B badge in the Bank: A is green and B
+is purple. Push PARA on a highlighted NAM to load it into the active preset.
+
+In BYPASS mode, a short footswitch press only turns bypass on or off. Selecting a NAM from the Bank still updates
+whichever A/B preset was active most recently. Returning to PRESET mode keeps that selection. A/B assignments and footswitch mode are saved across power-off.
+
+A and B each select a capture slot. Gate, EQ, levels and IR choice are saved with each capture, not separately for
+each preset. If A and B use the same capture, they share those settings. While you browse a list, the capture
+playing keeps playing; after 5 seconds without turning, the list closes. The pedal remembers which capture was
+playing when you power it off.
+
+The firmware exposes **Foot mode**, **A (green)**, **B (purple)** and **Active preset** in the OpenGP5 parameter API
+for Launchpad/tool integration.
 
 ## Captures and IRs
 

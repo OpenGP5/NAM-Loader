@@ -5,7 +5,9 @@
  *                 the highlighted one (the capture playing keeps playing while you browse); after 5 s still: back
  *   hold PARA     the TONE page of the capture playing (0.6 s; again to leave, or 10 s untouched):
  *                 turn to pick GATE / BASS / MID / TREBLE, push to adjust it (turn), push again to pick
- *   foot switch   bypass
+ *   foot switch   short press: bypass on/off (BYPASS mode), or toggle preset A/B (PRESET mode)
+ *                 hold 0.6 s: switch foot mode BYPASS <-> PRESET
+ *                 in PRESET mode, while browsing NAM: hold PARA to assign highlighted slot to A or B
  *   volume knob   output level
  * Each tone keeps its own gate, EQ (../tone.h) and IR, saved with the capture's checksum: a new capture in a slot
  * starts with the gate off, the EQ flat and the IR of the same number if there is one (as before 1.3, when tone NN
@@ -39,18 +41,26 @@
 #define ROW_H 21
 #define BROWSE_TICKS 500u                            /* 5 s */
 #define LOADING_MIN 30u                              /* show "loading" at least 0.3 s */
+#define FOOT_HOLD_TICKS 60u                          /* 0.6 s: switch foot mode */
 #define PAUSE_TICKS 150u                             /* scrolling name: 1.5 s at each end */
 #define SCROLL_TICKS_PER_PX 5u                       /* 20 px a second */
 #define MARGIN 6
 
 typedef struct { uint8_t r, g, b; } rgb_t;
 static const rgb_t BG = { 12, 11, 8 }, YELLOW = { 255, 199, 44 }, INK = { 244, 242, 236 }, DIM = { 112, 110, 104 },
-                   GHOST = { 78, 76, 72 }, TRACK = { 40, 38, 34 }, ONYEL = { 28, 22, 4 };
+                   GHOST = { 78, 76, 72 }, TRACK = { 40, 38, 34 }, ONYEL = { 28, 22, 4 },
+                   PRESET_GREEN = { 0, 96, 24 }, PRESET_PURPLE = { 96, 0, 128 };
 static uint32_t rgb(rgb_t c) { return ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | c.b; }
 
 /* ---- controls ---- */
 static unsigned ticks, browsing, browse_until, loading_until, show_empty_until;
 static int cursor;
+static unsigned foot_down, foot_long, foot_down_at;
+static int foot_mode, preset_a, preset_b, preset_active;
+static unsigned set_ab, set_until;
+static int foot_led_slot;
+
+enum { FOOT_MODE_BYPASS = 0, FOOT_MODE_PRESET = 1 };
 
 /* ---- each tone's gate, EQ and IR: [0..29] the slots, [30] the built-in capture; a setting belongs to a checksum ---- */
 /* lv: the output and input levels (1.4) as steps from their 0 dB (int8; 0 in a record saved before 1.4) */
@@ -141,9 +151,51 @@ static void tone_load(void)
 }
 
 static void save_slot(int s) { int32_t v = s; gp5_store_save(STORE_ID, &v, sizeof v); }
+static int slot_ok(int s) { return s < 0 || nam_slot_ok(s); }
+static int slot_from_param(int32_t v) { return (int)v - 1; }
+static int32_t param_from_slot(int s) { return s + 1; }
+static void preset_assign(int s)
+{
+    if (!slot_ok(s)) return;
+    if (preset_active) { preset_b = s; gp5_param_set(GP5_P_PRESET_B, param_from_slot(s)); }
+    else { preset_a = s; gp5_param_set(GP5_P_PRESET_A, param_from_slot(s)); }
+    set_ab = preset_active;
+    set_until = ticks + 100u;
+}
+
+static void preset_set_active_slot(int s)
+{
+    if (preset_active) { preset_b = s; gp5_param_set(GP5_P_PRESET_B, param_from_slot(s)); }
+    else { preset_a = s; gp5_param_set(GP5_P_PRESET_A, param_from_slot(s)); }
+}
+
+static void preset_status(void) { gp5_param_set(GP5_P_ACTIVE_PRESET, preset_active); }
+
+static void foot_led(void)
+{
+    if (foot_mode == FOOT_MODE_BYPASS) gp5_led(nam_bypass ? GP5_LED_BYPASS : GP5_LED_RGB(32, 10, 0));
+    else {
+        gp5_led(preset_active ? GP5_LED_RGB(18, 0, 24) : GP5_LED_RGB(0, 32, 0));
+    }
+    foot_led_slot = nam_current();
+}
+
+static void foot_mode_toggle(void)
+{
+    foot_mode ^= 1u;
+    if (foot_mode == FOOT_MODE_PRESET) {
+        preset_active = preset_a != preset_b && nam_current() == preset_b;
+        preset_status();
+        nam_bypass = 0;
+    }
+    gp5_param_set(GP5_P_FOOT_MODE, foot_mode);
+    foot_led();
+}
+
 static void choose(int s)
 {
     if (s == nam_current()) return;
+    preset_set_active_slot(s);
     nam_select(s);
     save_slot(s);
     loading_until = ticks + LOADING_MIN;
@@ -155,16 +207,44 @@ void fw_init(void)
     ticks = 0; browsing = 0; nam_bypass = 0;
     if (gp5_store_load(STORE_ID, &v, sizeof v) != sizeof v) v = -1;
     save_due = editing = adjusting = 0;
-    gp5_led(GP5_LED_RGB(32, 10, 0));                 /* yellow; dim red in bypass */
     tone_load();
     nam_start((int)v);
     cursor = nam_current() < 0 ? 0 : nam_current();
+    foot_down = foot_long = 0;
+    foot_mode = FOOT_MODE_BYPASS;
+    preset_a = preset_b = nam_current();
+    foot_led_slot = nam_current();
+    if (slot_ok(slot_from_param(gp5_param(GP5_P_PRESET_A)))) preset_a = slot_from_param(gp5_param(GP5_P_PRESET_A));
+    if (slot_ok(slot_from_param(gp5_param(GP5_P_PRESET_B)))) preset_b = slot_from_param(gp5_param(GP5_P_PRESET_B));
+    preset_active = preset_a != preset_b && nam_current() == preset_b;
+    preset_status();
+    foot_mode = gp5_param(GP5_P_FOOT_MODE) == FOOT_MODE_PRESET ? FOOT_MODE_PRESET : FOOT_MODE_BYPASS;
+    gp5_param_set(GP5_P_PRESET_A, param_from_slot(preset_a));
+    gp5_param_set(GP5_P_PRESET_B, param_from_slot(preset_b));
+    gp5_param_set(GP5_P_FOOT_MODE, foot_mode);
+    if (foot_mode == FOOT_MODE_PRESET) nam_bypass = 0;
+    foot_led();                                       /* yellow in bypass mode; blue in preset mode */
 }
-void fw_foot_down(void) { nam_bypass ^= 1u; gp5_led(nam_bypass ? GP5_LED_BYPASS : GP5_LED_RGB(32, 10, 0)); }
+void fw_foot_down(void) { foot_down = 1; foot_long = 0; foot_down_at = ticks; }
+void fw_foot_up(void)
+{
+    int s;
+    foot_down = 0;
+    if (foot_long) return;
+    if (foot_mode == FOOT_MODE_BYPASS) nam_bypass ^= 1u;
+    else {
+        preset_active ^= 1;
+        preset_status();
+        s = preset_active ? preset_b : preset_a;
+        if (s != nam_current()) choose(s);
+    }
+    foot_led();
+}
 void fw_storage_changed(void) { tone_load(); }       /* tone settings from a backup; tone files: nam_poll picks them up */
-/* a parameter changed from the computer (gp5_params.h; ids as Launchpad has used them since 1.1) */
+/* a parameter changed from the computer or from a preset load (gp5_params.h) */
 void fw_param_changed(unsigned id)
 {
+    int s;
     if (id == GP5_P_CAB) nam_cab(gp5_param(GP5_P_CAB) != 0);
     if (id == GP5_P_TAPS) nam_cab_limit((unsigned)gp5_param(GP5_P_TAPS));
     if (id >= GP5_P_GATE && id <= GP5_P_TREBLE) tone_change(id - GP5_P_GATE, (unsigned)gp5_param(id));
@@ -175,6 +255,25 @@ void fw_param_changed(unsigned id)
         int s = (int)gp5_param(GP5_P_SLOT) - 1;
         if (s < 0 || nam_slot_ok(s)) { choose(s); browsing = 0; }
         gp5_param_set(GP5_P_SLOT, nam_current() + 1);   /* (until the switch is done: the one playing) */
+    }
+    if (id == GP5_P_FOOT_MODE) {
+        foot_mode = gp5_param(GP5_P_FOOT_MODE) == FOOT_MODE_PRESET ? FOOT_MODE_PRESET : FOOT_MODE_BYPASS;
+        if (foot_mode == FOOT_MODE_PRESET) {
+            preset_active = preset_a != preset_b && nam_current() == preset_b;
+            preset_status();
+            nam_bypass = 0;
+        }
+        foot_led();
+    }
+    if (id == GP5_P_PRESET_A) {
+        s = slot_from_param(gp5_param(GP5_P_PRESET_A));
+        if (!slot_ok(s)) gp5_param_set(GP5_P_PRESET_A, param_from_slot(preset_a));
+        else preset_a = s;
+    }
+    if (id == GP5_P_PRESET_B) {
+        s = slot_from_param(gp5_param(GP5_P_PRESET_B));
+        if (!slot_ok(s)) gp5_param_set(GP5_P_PRESET_B, param_from_slot(preset_b));
+        else preset_b = s;
     }
 }
 /* steps of 0.5 dB -> "-3.5 dB", "+12 dB", "0 dB" */
@@ -200,8 +299,18 @@ int fw_param_text(unsigned id, int32_t v, char *t)  /* "Off", "-55 dB", "+3 dB",
         for (n = 0; n < 15 && s[n]; n++) t[n] = s[n];
         t[n] = 0; return 1;
     }
+    if (id == GP5_P_PRESET_A || id == GP5_P_PRESET_B) {   /* "built-in", or the chosen slot's name */
+        const char *s = v > 0 && nam_slot_ok((int)v - 1) ? nam_slot_name((int)v - 1) : v > 0 ? "empty" : "built-in";
+        for (n = 0; n < 15 && s[n]; n++) t[n] = s[n];
+        t[n] = 0; return 1;
+    }
     if (id == GP5_P_IR) {                            /* "none", or the IR's name (15 characters at most) */
         const char *s = v > 0 && nam_ir_ok((int)v - 1) ? nam_ir_name((int)v - 1) : "none";
+        for (n = 0; n < 15 && s[n]; n++) t[n] = s[n];
+        t[n] = 0; return 1;
+    }
+    if (id == GP5_P_ACTIVE_PRESET) {
+        const char *s = v ? "B - purple" : "A - green";
         for (n = 0; n < 15 && s[n]; n++) t[n] = s[n];
         t[n] = 0; return 1;
     }
@@ -237,7 +346,17 @@ void fw_para_click(void)
     choose(cursor);
     browsing = 0;
 }
-void fw_para_hold(void) { browsing = 0; adjusting = 0; editing ^= 1u; edit_row = 0; edit_until = ticks + EDIT_TICKS; }
+void fw_para_hold(void)
+{
+    if (browsing && !blist && foot_mode == FOOT_MODE_PRESET) {
+        if (nam_slot_ok(cursor)) {
+            preset_assign(cursor);
+            browse_until = ticks + BROWSE_TICKS;
+        } else show_empty_until = ticks + 100u;
+        return;
+    }
+    browsing = 0; adjusting = 0; editing ^= 1u; edit_row = 0; edit_until = ticks + EDIT_TICKS;
+}
 void fw_para_turn(int detents)
 {
     if (editing) {
@@ -259,6 +378,10 @@ void fw_tick(void)                                   /* every 10 ms: the clock f
 {
     int got;
     ticks++;
+    if (foot_down && !foot_long && (int)(ticks - foot_down_at) >= (int)FOOT_HOLD_TICKS) {
+        foot_long = 1;
+        foot_mode_toggle();
+    }
     if (browsing && (int)(ticks - browse_until) >= 0) browsing = 0;
     if (gp5_param(GP5_P_CAB) != nam_cab_is_on()) gp5_param_set(GP5_P_CAB, nam_cab_is_on());   /* (the IR may switch itself off) */
     if (editing && (int)(ticks - edit_until) >= 0) { editing = 0; adjusting = 0; }
@@ -266,6 +389,7 @@ void fw_tick(void)                                   /* every 10 ms: the clock f
     if (got >= 0) { save_slot(got); browsing = 0; loading_until = ticks + LOADING_MIN; }   /* an upload landed */
     if (nam_current_crc() != tone_key && !nam_busy()) tone_apply();       /* another capture: its settings */
     if (!nam_busy() && ir_want() != nam_ir_current()) nam_ir_select(ir_want());   /* its IR (or one just uploaded) */
+    if (foot_mode == FOOT_MODE_PRESET && !nam_busy() && nam_current() != foot_led_slot) foot_led();
     if (gp5_param(GP5_P_IR) != nam_ir_current() + 1) gp5_param_set(GP5_P_IR, nam_ir_current() + 1);
     if (!nam_busy() && gp5_param(GP5_P_SLOT) != nam_current() + 1) gp5_param_set(GP5_P_SLOT, nam_current() + 1);
     if (save_due && (int)(ticks - save_due) >= 0) { save_due = 0; gp5_store_save(STORE_TONE, trec, sizeof trec); }
@@ -290,7 +414,7 @@ static void num2(char *p, int v) { p[0] = (char)('0' + v / 10 % 10); p[1] = (cha
 
 static void draw_head(unsigned mode)                 /* mode: 0 play, 1 bypass, 2 loading, 3 browse, 4 tone */
 {
-    char r[10] = "00 / 00", l[12] = "LOADING 00";
+    char r[10] = "00 / 00", l[12] = "LOADING 00", set[9] = "SET A 00";
     const gp5_font_t *f = &gp5_font_sans_12;
     bh = HEAD_H; fill(BG);
     if (mode == 4) {
@@ -298,21 +422,29 @@ static void draw_head(unsigned mode)                 /* mode: 0 play, 1 bypass, 
         text(MARGIN, 12, f, "TONE", YELLOW);
         text(W - MARGIN - gp5_text_width(f, h), 12, f, h, DIM);
     } else if (mode == 3) {
-        const char *h = blist ? "push to choose" : "push to load";
+        const char *h = blist ? "push to choose" : (foot_mode == FOOT_MODE_PRESET ? (preset_active ? "hold: set B" : "hold: set A") : "push to load");
         text(MARGIN, 12, f, blist ? "CABS" : "BANK", YELLOW);
         text(W - MARGIN - gp5_text_width(f, h), 12, f, h, DIM);
     } else {
-        int s = page ? nam_ir_current() : nam_current(), x;
+        int slot = page ? nam_ir_current() : nam_current(), x;
         const char *lab = mode == 1 ? "BYPASS" : page ? "CAB" : "NAM";
-        if (mode == 2) { num2(l + 8, nam_current() + 1); text(MARGIN, 12, f, nam_current() < 0 ? "LOADING" : l, YELLOW); }
-        else {
+        if ((int)(ticks - set_until) < 0) {
+            int n = (set_ab ? preset_b : preset_a) + 1;
+            set[4] = set_ab ? 'B' : 'A';
+            if (n <= 0) { set[6] = '-'; set[7] = '-'; }
+            else num2(set + 6, n);
+            text(MARGIN, 12, f, set, YELLOW);
+        } else if (mode == 2) {
+            num2(l + 8, nam_current() + 1);
+            text(MARGIN, 12, f, nam_current() < 0 ? "LOADING" : l, YELLOW);
+        } else {
             x = text(MARGIN, 12, f, lab, mode == 1 ? DIM : YELLOW);
             if (mode == 0) {                         /* the page: two dots, this one lit (turn PARA for the other) */
                 box(x + 6, 6, 4, 4, page ? TRACK : YELLOW); box(x + 12, 6, 4, 4, page ? YELLOW : TRACK);
             }
         }
-        if (s < 0) { const char *e = page ? "none" : "built-in"; text(W - MARGIN - gp5_text_width(f, e), 12, f, e, DIM); }
-        else { num2(r, s + 1); num2(r + 5, page ? (int)NAM_IRS : NAM_SLOTS); text(W - MARGIN - gp5_text_width(f, r), 12, f, r, DIM); }
+        if (slot < 0) { const char *e = page ? "none" : "built-in"; text(W - MARGIN - gp5_text_width(f, e), 12, f, e, DIM); }
+        else { num2(r, slot + 1); num2(r + 5, page ? (int)NAM_IRS : NAM_SLOTS); text(W - MARGIN - gp5_text_width(f, r), 12, f, r, DIM); }
     }
     gp5_blit(0, 0, W, HEAD_H, band);
 }
@@ -403,12 +535,23 @@ static int bank_row(void)                            /* the next row of the fram
         const char *name;
         if (blist) row_ir(s, &name, &ok, &playing); else row_cap(s, &name, &ok, &playing);
         if (!ok && hl && (int)(ticks - show_empty_until) < 0) name = "nothing to load";
+        else if (hl && (int)(ticks - set_until) < 0) name = set_ab ? "set as B" : "set as A";
         bh = ROW_H; fill(hl ? YELLOW : BG);
         if (blist && s == 0) { n[0] = '-'; n[1] = '-'; } else num2(n, blist ? s : s + 1);
         text(MARGIN, 16, &gp5_font_sans_16, n, hl ? ONYEL : DIM);
         text(MARGIN + 26, 16, &gp5_font_sans_16, name, hl ? ONYEL : (ok ? INK : GHOST));
-        box(W - MARGIN - 12, 0, MARGIN + 12, ROW_H, hl ? YELLOW : BG);           /* long names end before the dot */
-        if (playing) box(W - MARGIN - 5, 8, 5, 5, hl ? ONYEL : YELLOW);   /* the one playing */
+        box(W - MARGIN - 22, 0, MARGIN + 22, ROW_H, hl ? YELLOW : BG);
+        if (preset_a == s && preset_b == s) {
+            box(W - MARGIN - 22, 3, 11, 14, PRESET_GREEN);
+            box(W - MARGIN - 11, 3, 11, 14, PRESET_PURPLE);
+            text(W - MARGIN - 20, 14, &gp5_font_sans_12, "A/B", INK);
+        } else if (preset_a == s) {
+            box(W - MARGIN - 14, 3, 12, 14, PRESET_GREEN);
+            text(W - MARGIN - 11, 14, &gp5_font_sans_12, "A", INK);
+        } else if (preset_b == s) {
+            box(W - MARGIN - 14, 3, 12, 14, PRESET_PURPLE);
+            text(W - MARGIN - 11, 14, &gp5_font_sans_12, "B", INK);
+        } else if (playing) box(W - MARGIN - 5, 8, 5, 5, hl ? ONYEL : YELLOW); /* current, not assigned to A/B */
         gp5_blit(0, HEAD_H + k * ROW_H, W, ROW_H, band);
     } else {                                                                      /* the row left at the bottom */
         bh = GP5_SCREEN_H - HEAD_H - 3u * ROW_H; fill(BG);
