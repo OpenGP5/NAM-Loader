@@ -1,12 +1,16 @@
 /* NAM Loader's parameters (OpenGP5 1.0: platform/dsp/gp5_params.h). The ids are the ones Launchpad has used since
- * 1.1 (live settings 0..5). GATE..TREBLE are the tone playing's: each tone keeps its own (nds32/firmware.c, store
- * record "AMPT"); the firmware sets these when the tone changes, and a change from the computer goes to that tone.
- * IR (1.3): which of the 12 cab IRs the tone playing plays, kept per tone the same way. SLOT (1.3.1): the capture
- * playing; a computer sets it to switch (the slot must hold a capture). OUTPUT and INPUT (1.4): the tone playing's
- * output level (after the EQ, on the control processor) and input level (before the model, on the DSP), kept per tone
- * like the EQ; in 0.5 dB steps. Presets (1.5): GATE..INPUT, IR and SLOT make a preset (the platform's, 8 of them);
- * loading one switches the capture, then gives it the preset's tone and IR. BYPASS (1.5): what is heard while bypassed
- * (the tuner is shown): the guitar, dry, or nothing. */
+ * 1.1 (live settings 0..5); new ones go at the end.
+ * From 1.6 the sound is a preset (the platform's, 8 of them): GATE..INPUT, IR, SLOT and ON are the preset playing's,
+ * and a change to any of them is saved into it (nds32/firmware.c). Captures and IRs are only files in their banks.
+ *   SLOT   the capture: 0 none (the guitar straight through the gate, IR, EQ and levels), 1..30 tone-NN
+ *          (before 1.6, 0 was the built-in capture, which is gone)
+ *   IR     0 none, 1..12 cab-NN
+ *   GATE..TREBLE, OUTPUT, INPUT   the gate, the EQ (../tone.h), the output level (after the EQ, on the control
+ *          processor) and the input level (before the model, on the DSP), in 0.5 dB steps for the levels
+ *   ON     the foot switch steps through the presets that are on (1.6); a preset saved before 1.6 counts as on
+ *   BYPASS what is heard while bypassed (the tuner is shown): the guitar or nothing (1.5)
+ *   BGATE..BINPUT  the bypass sound's own gate, EQ and levels (1.6; as GATE..INPUT, kept for the pedal, not a preset):
+ *          the guitar while bypassed goes through them, with no capture and no IR */
 #define GP5_PARAMS(P, C)                                                                                         \
     C(CAB,    "Cab IR",    "Cab",  2, "Off|On", 1,          GP5_P_HIDDEN)                    /* the IR on / off */ \
     P(TAPS,   "IR length", "Cab",  0, 1024, 0, GP5_U_CUSTOM, GP5_P_HIDDEN)                    /* 0 = the whole file */ \
@@ -14,8 +18,15 @@
     P(BASS,   "Bass",      "Tone", 0, 24, 12, GP5_U_CUSTOM,  GP5_P_PRESET)                   /* -12..+12 dB */     \
     P(MID,    "Mid",       "Tone", 0, 24, 12, GP5_U_CUSTOM,  GP5_P_PRESET)                                         \
     P(TREBLE, "Treble",    "Tone", 0, 24, 12, GP5_U_CUSTOM,  GP5_P_PRESET)                                         \
-    P(IR,     "IR",        "Cab",  0, 12, 0, GP5_U_CUSTOM,   GP5_P_PRESET)                   /* 0 none, 1..12: cab-NN (1.3) */ \
-    P(SLOT,   "Capture",   "Bank", 0, 30, 0, GP5_U_CUSTOM,   GP5_P_PRESET)                   /* 0 built-in, 1..30: tone-NN (1.3.1) */ \
+    P(IR,     "IR",        "Cab",  0, 12, 0, GP5_U_CUSTOM,   GP5_P_PRESET)                   /* 0 none, 1..12: cab-NN */ \
+    P(SLOT,   "Capture",   "Bank", 0, 30, 0, GP5_U_CUSTOM,   GP5_P_PRESET)                   /* 0 none, 1..30: tone-NN */ \
     P(OUTPUT, "Output",    "Tone", 0, 48, 24, GP5_U_CUSTOM,  GP5_P_PRESET)                   /* -12..+12 dB, 0.5 dB steps (1.4) */ \
     P(INPUT,  "Input",     "Tone", 0, 36, 24, GP5_U_CUSTOM,  GP5_P_DSP | GP5_P_PRESET)        /* -12..+6 dB, 0.5 dB steps, on the DSP (1.4) */ \
-    C(BYPASS, "Bypass sound", "Foot", 2, "Guitar|Muted", 0, GP5_P_SAVE)                       /* while bypassed (1.5) */
+    C(BYPASS, "Bypass sound", "Foot", 2, "Guitar|Muted", 0, GP5_P_SAVE)                       /* while bypassed (1.5) */ \
+    C(ON,     "On",        "Preset", 2, "Off|On", 0,        GP5_P_PRESET)                     /* in the foot switch's round (1.6) */ \
+    P(BGATE,  "Bypass gate",   "Bypass", 0, 61, 0, GP5_U_CUSTOM,  GP5_P_SAVE)                  /* the bypass sound (1.6) */ \
+    P(BBASS,  "Bypass bass",   "Bypass", 0, 24, 12, GP5_U_CUSTOM, GP5_P_SAVE)                                        \
+    P(BMID,   "Bypass mid",    "Bypass", 0, 24, 12, GP5_U_CUSTOM, GP5_P_SAVE)                                        \
+    P(BTREBLE,"Bypass treble", "Bypass", 0, 24, 12, GP5_U_CUSTOM, GP5_P_SAVE)                                        \
+    P(BOUTPUT,"Bypass output", "Bypass", 0, 48, 24, GP5_U_CUSTOM, GP5_P_SAVE)                                        \
+    P(BINPUT, "Bypass input",  "Bypass", 0, 36, 24, GP5_U_CUSTOM, GP5_P_SAVE)

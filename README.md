@@ -1,9 +1,9 @@
 <h1 align="center">NAM Loader</h1>
 
-<p align="center"><b>Neural Amp Modeler captures on the Valeton GP-5, each with its own cab IR, noise gate and EQ.</b></p>
+<p align="center"><b>Neural Amp Modeler captures on the Valeton GP-5, in 8 presets with a cab IR, noise gate and EQ each.</b></p>
 
 <p align="center">
-  <a href="https://github.com/OpenGP5/NAM-Loader/releases/latest"><img alt="Version 1.5.0" src="https://img.shields.io/badge/version-1.5.0-3cc0c1?style=flat-square"></a>
+  <a href="https://github.com/OpenGP5/NAM-Loader/releases/latest"><img alt="Version 1.6.0" src="https://img.shields.io/badge/version-1.6.0-3cc0c1?style=flat-square"></a>
   <a href="https://github.com/OpenGP5/OpenGP5"><img alt="Built on OpenGP5 1.1.0" src="https://img.shields.io/badge/built%20on-OpenGP5%201.1.0-5b6b7b?style=flat-square"></a>
   <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-3ee8b5?style=flat-square"></a>
 </p>
@@ -17,8 +17,8 @@
 ---
 
 NAM Loader plays [Neural Amp Modeler](https://github.com/sdatkinson/neural-amp-modeler) A2 captures on the pedal
-itself, at 48 kHz, the rate captures are trained at. It holds **30 captures** and **12 cab IRs**. Any capture can
-play any IR, or none, and each capture keeps its own IR choice, input and output level, noise gate and 3-band EQ.
+itself, at 48 kHz, the rate captures are trained at. It holds **30 captures**, **12 cab IRs** and **8 presets**. A
+preset is a capture (or none), a cab IR (or none), and its own input and output level, noise gate and 3-band EQ.
 
 The pedal runs the capture's own network, every layer and every weight, unchanged. It's computed in fixed point
 (16-bit weights, a 32-bit signal through the network), because the pedal's processors are too slow at floating
@@ -41,42 +41,50 @@ point to run it in real time. The result is about 65 dB from NAM's own floating-
   python3 opengp5/tools/gp5tool.py flash GP-5_nam-loader.bin --sections all
   ```
 
-Updating from an earlier NAM Loader keeps your captures, IRs and settings.
+Updating from an earlier NAM Loader keeps your captures, IRs and presets. From 1.6 the sound is always a preset, so
+settings kept per capture before 1.6 aren't used: a preset saved in 1.5 keeps its own.
 
 ## Controls
 
-The screen has three pages: **NAM** shows the capture playing, **CAB** shows its IR and **PRESET** the preset loaded.
-Three dots in the header show which page you're on.
+The screen has three pages for the preset playing: **NAM** shows its capture, **CAB** its IR and **PRESET** the
+preset itself. Three dots in the header show which page you're on.
 
 | Control | Does |
 |---|---|
 | **Turn PARA** | Switch between the NAM, CAB and PRESET pages. In a list: move through it |
-| **Push PARA** | On NAM: the 30 capture slots. On CAB: the IRs, with NONE. On PRESET: the 8 presets. In a list: load the highlighted one |
-| **Hold PARA** | The TONE page of the capture playing: input level, gate, bass, mid, treble and output level. In the presets: save the sound into the highlighted one |
-| **Foot switch** | Tap: the next preset |
+| **Push PARA** | On NAM: the 30 capture slots, with NONE. On CAB: the IRs, with NONE. On PRESET: the 8 presets. In a list: choose the highlighted one |
+| **Hold PARA** | The TONE page of the preset playing: input level, gate, bass, mid, treble and output level. In the presets: turn the highlighted one on or off |
+| **Foot switch** | Tap: the next preset that is on |
 | **Hold the foot switch** (0.5 s) | Bypass, with the tuner on the screen; press the foot switch or PARA to end it |
 | **Volume knob** | Output level |
 
 ### Presets
 
-A preset is a capture with its IR (or none) and its own gate, EQ and levels, so one capture can be in several
-presets with different IRs or settings. There are 8. Save one on the pedal (PRESET page, push PARA, turn to a slot,
-hold PARA) or in Launchpad's Tones page, where you can also rename them. A tap of the foot switch loads the next saved
-preset; `P3*` in the header means the sound has changed since P3 was loaded.
+There are 8 presets, and the sound is always one of them. Each has a capture or none, an IR or none, and its own
+gate, EQ and levels, so one capture can be in several presets with different IRs or settings. Whatever you change, on
+the pedal or in Launchpad, goes into the preset playing and is saved 2 seconds later.
 
-While bypassed, the pedal shows its tuner and plays your guitar dry. In Launchpad (Tones, Presets) you can mute it
-instead, to tune quietly.
+A preset is **on** or **off**. A tap of the foot switch plays the next preset that is on. They all start off; choosing
+a capture or an IR for one turns it on. You can also turn one on or off yourself: on the PRESET page push PARA, turn
+to it and hold PARA, or use the switch in Launchpad. `P3 off` in the header means P3 isn't in the foot switch's round.
 
-While you browse a list, the capture playing keeps playing; after 5 seconds without turning, the list closes. The
-pedal remembers which capture was playing when you power it off.
+A preset with **no capture** plays your guitar straight through its gate, IR, EQ and levels. Use one as a tuner and
+gate preset, or with only an IR when your amp sound comes from somewhere else in your chain.
+
+While bypassed, the pedal shows its tuner and plays your guitar through the bypass's own input level, gate, EQ and
+output level (no capture, no IR), set on Launchpad's Tones page. They start neutral. You can also mute the bypass, to
+tune quietly.
+
+While you browse a list, the sound keeps playing; after 5 seconds without turning, the list closes. The pedal
+remembers which preset was playing when you power it off.
 
 ## Captures and IRs
 
-<p align="center"><img src="docs/launchpad-tones.webp" alt="OpenGP5 Launchpad's Tones page: seven captures, each with its IR, and one capture's input level, gate and EQ knobs" width="820"></p>
+<p align="center"><img src="docs/launchpad-tones.webp" alt="OpenGP5 Launchpad's Tones page" width="820"></p>
 
 Use [Launchpad's Tones page](https://opengp5.github.io/docs/launchpad/tones/): drop a `.nam` file and it's converted
-and written into a slot. Cab IRs (`.wav`) go in the same way. With no captures on the pedal, it plays its built-in
-demo capture.
+and written into a slot. Drop it onto a slot in the list to put it exactly there, replacing what's in it. Cab IRs
+(`.wav`) go in the same way. Then choose them for a preset.
 
 - **Captures** must be **A2** (NAM Loader runs their A2-Lite part). Older A1 captures can't be played.
 - **Calibrate** (optional, on by default): a capture that records its input level gets matching input gain, so
@@ -91,6 +99,7 @@ demo capture.
 
 | Version | Changes |
 |---|---|
+| 1.6.0 | The sound is always one of the 8 presets, and changes are saved into it; presets are on or off, and the foot switch steps through the ones that are on; a preset can have no capture (the guitar through the gate, IR, EQ and levels); IRs belong to presets, not captures; bypass has its own gate, EQ and levels; the built-in demo capture is gone. Needs OpenGP5 1.2 |
 | 1.5.0 | On OpenGP5 1.1: 8 presets (capture, IR and tone), a tap of the foot switch steps through them; hold it to bypass, with the tuner shown and the guitar dry or muted |
 | 1.4.0 | On OpenGP5 1.0: USB audio (record and play through the pedal); an input and an output level for each capture; IRs as loud as captures without one (Launchpad 0.4.0) |
 | 1.3.1 | Launchpad can switch the capture playing (*Play on the pedal*) |
@@ -114,10 +123,10 @@ opengp5/release/setup-toolchain.sh      # once: the two compilers, into opengp5/
 python3 opengp5/tools/gp5tool.py flash build/GP-5_nam-loader.bin --sections all
 ```
 
-To rebuild the built-in capture:
+To make a capture file on the command line (Launchpad does the same):
 
 ```bash
-python3 tools/a2r_export.py A2.nam synth default_capture.inc --name "NAM A2 demo"
+python3 tools/a2r_export.py capture.nam synth capture.a2r --name "My amp"
 ```
 
 `synth` is a made-up calibration signal (`tools/calib_synth.py`) used to find each layer's range, in place of
@@ -140,14 +149,13 @@ The model is split across both of the pedal's processors: the DSP runs the first
 | `tone.h` | The noise gate and the 3-band EQ, in fixed point |
 | `cab/cabq.h` | The cab IR: a fixed-point partitioned FFT convolver |
 | `firmware.json`, `params.h` | Who it is (OpenGP5 1.0) and its parameters: cab IR, taps, gate, bass, mid, treble, the IR chosen, the capture playing, output and input level |
-| `default_capture.inc` | The built-in capture (see `CAPTURE-LICENSE.txt`) |
 | `tools/a2r_export.py` | Converts a `.nam` file into a capture file, with Calibrate and Normalize (`--no-calibration`, `--no-level`); needs numpy and soundfile |
 | `tools/make_cab.py` | Converts a `.wav` IR into a cab file (the older float format, which the pedal still plays); needs numpy, soundfile and scipy |
 | `opengp5/` | The platform, a git submodule pinned to a tested release (1.1.0) |
 
 ## Licence
 
-MIT (`LICENSE`). The built-in capture is NeuralAmpModelerCore's example A2 model, MIT (`CAPTURE-LICENSE.txt`).
+MIT (`LICENSE`).
 
 Not affiliated with or endorsed by Valeton or the Neural Amp Modeler project. "Valeton" and "GP-5" are Valeton's
 trademarks, used only to say which pedal this runs on.

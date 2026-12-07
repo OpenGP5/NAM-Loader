@@ -5,6 +5,8 @@
  * (ramped by the control processor's gain) or, in bypass, the dry input. Latency: about three blocks (4 ms at
  * 48 kHz) plus the converters.
  * Its layers start from silence (no prime): their receptive field is 138 samples, inside the fade-in.
+ * No capture (1.6, flags bit 2): the control processor sends the guitar back through its gate, IR and EQ; the DSP
+ * plays that and skips its layers.
  * The capture comes from the control processor over the link (split.h); the DSP holds no model of its own.
  * gp5_link.py raw 307f0400 -> [model cycles last][worst][sequence errors][slow blocks | bind error << 16][dup tags]
  *                                [old tags][capture checksum held][capture pieces received][bad captures]
@@ -27,6 +29,7 @@ static uint32_t have_crc, rx_crc, rx_next, rx_total, rx_pieces, rx_bad;
 static int32_t a2_mem[6144] GP5_LARGE;           /* histories of layers 0..A2_SPLIT-1 (19,500 bytes for A2-Lite) */
 static uint32_t blk, tag_last, bind_err;
 static int32_t g_prev;                           /* output gain at the end of the last block, Q16 */
+static uint32_t dry_seen;                        /* the control processor's last block was for no capture (1.6) */
 static uint32_t cyc, worst, seq_bad, seq_last, slow, d_tagdup, d_tagold;
 static uint32_t ctl_cyc, ctl_worst;              /* the control processor's cycles (LW_CTLCYC), for 0x7F32 */
 static uint32_t cabw[5];                          /* the cab IR's cycles and state (LW_CAB), for 0x7F33 */
@@ -48,7 +51,7 @@ static void fw_init(void)
     blk = tag_last = 0;
     cyc = worst = seq_bad = seq_last = slow = d_tagdup = d_tagold = 0;
     d_notok = d_dup = d_skip = d_since = d_gi = 0;
-    g_prev = 0; bind_err = 0; have_crc = rx_crc = rx_next = rx_total = rx_pieces = rx_bad = 0;
+    g_prev = 0; bind_err = 0; dry_seen = 0; have_crc = rx_crc = rx_next = rx_total = rx_pieces = rx_bad = 0;
     ctl_cyc = ctl_worst = 0;
 }
 
@@ -95,7 +98,8 @@ static void fw_process(const int32_t *in, int32_t *out_left, int32_t *out_right)
         if (bad) { d_gap[d_gi++ & 7u] = d_since; d_since = 0; }
     }
     /* the control processor's finished block (for an input a few blocks back) */
-    if (ok && (flags & 2u) && have_crc && (uint32_t)li[LW_CAPCRC] == have_crc) {
+    dry_seen = ok ? (flags >> 2) & 1u : 0u;      /* (anything else: run the layers, as a capture needs them) */
+    if (ok && (flags & 2u) && ((flags & 4u) || (have_crc && (uint32_t)li[LW_CAPCRC] == have_crc))) {
         uint32_t tag = (uint32_t)li[LW_RTAG];
         if (tag == tag_last) d_tagdup++;                       /* the same block again: play nothing new */
         else if (blk - tag >= 8u) d_tagold++;
@@ -119,7 +123,7 @@ static void fw_process(const int32_t *in, int32_t *out_left, int32_t *out_right)
         su = p24_shift(u, GP5_BLOCK, 0, 1);
         p24_pack(u, GP5_BLOCK, &su, 1, &lo[LW_U]);
         lo[LW_DVALID] = 0;
-        if (have_crc && slow < 50u) {
+        if (have_crc && slow < 50u && !dry_seen) {
             a2r_run(&a2, u, 0, xs, ys, 0);
             for (i = 0; i < 3; i++) sx[i] = p24_shift(xs, GP5_BLOCK * 3, (int)i, 3);
             sy = p24_shift(ys, GP5_BLOCK, 0, 1);

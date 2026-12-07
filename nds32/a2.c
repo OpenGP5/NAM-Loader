@@ -2,14 +2,16 @@
  * IR, in the audio link's interrupt. The DSP sends each input block with its layers' residual stream and share of
  * the output; the finished block goes back to the DSP, which plays it (../split.h).
  *
- * Captures come from a bank of NAM_SLOTS storage files "tone-NN" (written by OpenGP5 Launchpad), or the built-in
- * default when the bank is empty. Switching: the output fades out (NAM_FADE_OUT blocks), the main loop loads the new
+ * Captures come from a bank of NAM_SLOTS storage files "tone-NN" (written by OpenGP5 Launchpad); a preset may also
+ * have none (1.6), and then the guitar goes straight through the gate, the IR, the EQ and the levels (the DSP is told
+ * so with bit 2 of the flags and skips its layers). Switching: the output fades out (NAM_FADE_OUT blocks), the main loop loads the new
  * capture (parse, bind, prime this side's layers from the silent state of the DSP's), the DSP gets its copy over the
  * link, and the output fades in (NAM_FADE_IN blocks: this also covers the DSP's layers starting from silence). A
- * capture written into a slot while this runs is picked up within a moment and played.
+ * capture written into a slot while this runs is picked up within a moment (nam_poll says which: firmware.c plays it
+ * again when its preset has that slot).
  *
- * Cab IRs: a bank of NAM_IRS storage files "cab-NN" (format below; OpenGP5 Launchpad writes them); each tone plays
- * the one chosen for it (firmware.c), or none. Played while the cab is on (live setting 0, USB 7E 10; on by default).
+ * Cab IRs: a bank of NAM_IRS storage files "cab-NN" (format below; OpenGP5 Launchpad writes them); the preset
+ * playing chooses one (firmware.c), or none. Played while the cab is on (live setting 0, USB 7E 10; on by default).
  * Read when chosen and re-read when the file changes. */
 #pragma GCC optimize("O2")
 #include <stdint.h>
@@ -22,7 +24,6 @@
 #include "gp5_math.h"
 #include "gp5_math.c"               /* the platform's sinf / cosf / expf (tone.h's coefficients, main loop only) */
 #include "../tone.h"                /* the noise gate and the 3-band EQ, after the IR */
-#include "../default_capture.inc"
 #include "../split.h"
 #include "../pack24.h"
 #include "gp5_firmware.h"
@@ -38,10 +39,11 @@ static a2r_state_t a2, a2pre;
 static int32_t a2_mem[34000];           /* histories of layers A2_SPLIT..end (132,660 bytes for A2-Lite) */
 static int32_t pre_mem[5120];           /* layers 0..A2_SPLIT-1, only to prime ours (19,500 bytes) */
 static a2r_capture_t cap, probe;
-static const uint32_t *cap_file;        /* the capture file being played: a slot or the built-in one */
+static const uint32_t *cap_file;        /* the capture file being played */
 static volatile uint32_t st, gain;      /* gain: Q16, sent to the DSP with every block */
-static volatile int want;               /* the slot to load next (-1: built-in) */
-static int cur = -2;                    /* the slot playing (-1: built-in) */
+static volatile int want;               /* the slot to load next (-1: none) */
+static int cur = -2;                    /* the slot playing (-1: none) */
+static volatile uint32_t dry;           /* no capture: the guitar straight through (1.6) */
 static uint32_t woff;                   /* next piece of the file for the DSP */
 static uint32_t slot_crc[NAM_SLOTS], slot_bad[NAM_SLOTS];
 static uint8_t slot_ok[NAM_SLOTS];
@@ -58,6 +60,24 @@ void nam_out_level(uint8_t v)
 {
     float db = ((float)v - 24.0f) * 0.5f;
     out_q16 = (int32_t)(65536.0f * expf(db * 0.115129255f) + 0.5f);   /* 10^(db/20) */
+}
+
+/* The bypass sound (1.6): while bypassed with the guitar heard, the guitar goes through the bypass's own input level,
+ * gate, EQ and output level (no capture, no IR), and the tuner listens. The capture stays on the DSP, so coming back is
+ * at once. Switching either way fades out and in over BYP_FADE blocks. */
+#define BYP_FADE 8u                                  /* blocks: 11 ms at 48 kHz, each way */
+static tone_t tone_b;
+static volatile int32_t outb_q16 = 65536, inb_q16 = 65536;
+static volatile uint32_t byp_want;
+static uint32_t byp_on, byp_g = 65536;               /* the sound playing (bypass or not) and its fade, Q16 */
+static int32_t db_q16(float db) { return (int32_t)(65536.0f * expf(db * 0.115129255f) + 0.5f); }
+void nam_bypass_sound(int on) { byp_want = on != 0; }   /* (main loop: called every tick) */
+int nam_bypass_playing(void) { return (int)byp_on; }
+void nam_bypass_tone(uint8_t gate, uint8_t bass, uint8_t mid, uint8_t treble, uint8_t output, int input_steps)
+{
+    tone_set(&tone_b, (tone_set_t){ gate, bass, mid, treble });
+    outb_q16 = db_q16(((float)output - 24.0f) * 0.5f);
+    inb_q16 = db_q16((float)input_steps * 0.5f);     /* (the DSP applies the preset's input level: this is the difference) */
 }
 
 /* the cab IR */
@@ -93,7 +113,7 @@ static const uint8_t *slot_at(int i, unsigned *max)
  *   "CAB2": [0] magic, [1] taps, [2] sample rate, [3] scale (float32), then taps x int16 (tap = value x scale), padded
  *           to 4 bytes (1.3: one sector; cabq.h plays the IR in 16 bits anyway)
  * then (Launchpad) its name, 32 bytes UTF-8. The gain is the file's: Launchpad sets its loudest frequency to 0 dB.
- * Any tone plays any IR: firmware.c chooses (nam_ir_select); main loop. */
+ * The preset playing chooses one: firmware.c (nam_ir_select); main loop. */
 #define CAB_MAGIC 0x31424143u                        /* "CAB1" */
 #define CAB2_MAGIC 0x32424143u                       /* "CAB2" */
 static int ir_cur = -1;                              /* the IR chosen (-1: none) */
@@ -174,15 +194,20 @@ unsigned nam_cab_get_limit(void) { return cab_limit; }
 int nam_cab_is_on(void) { return (int)cab_on; }
 unsigned nam_cab_len(void) { return nam_cab_taps; }
 
-/* main loop: load slot `want` (or the built-in one), bind this side's layers and prime them */
+/* main loop: load slot `want` (or none), bind this side's layers and prime them */
 static void load(void)
 {
     static int32_t z[A2R_BLOCK], x0[A2R_BLOCK * A2R_C], o[A2R_BLOCK];
     int s = want, rf, left;
     unsigned max = 0;
     const uint8_t *f = s >= 0 ? slot_at(s, &max) : 0;
-    if (f && a2r_capture_parse(&cap, f, max) == 0) cap_file = (const uint32_t *)f;
-    else { s = -1; a2r_capture_parse(&cap, a2r_default_capture, sizeof a2r_default_capture); cap_file = a2r_default_capture; }
+    if (!f || a2r_capture_parse(&cap, f, max) != 0) {   /* none (or it went bad): straight through */
+        dry = 1u; nam_slow = 0; nam_a2_worst = 0; nam_worst = 0; woff = 0;
+        cur = want = -1;
+        return;
+    }
+    cap_file = (const uint32_t *)f;
+    dry = 0;
     nam_bind = (uint32_t)-a2r_bind_range(&a2, &cap.m, A2_SPLIT, cap.m.nl, a2_mem, sizeof a2_mem);   /* 0 = ok */
     if (!nam_bind && !a2r_bind_range(&a2pre, &cap.m, 0, A2_SPLIT, pre_mem, sizeof pre_mem)) {
         /* NAM's pad_start for our layers: silence through the DSP's layers (their state settles within their
@@ -216,12 +241,18 @@ static void on_block(const int32_t *in, int32_t *out)
     static int32_t ys[A2R_BLOCK];
     static int32_t uu[A2R_BLOCK], xx[A2R_BLOCK * A2R_C], yd[A2R_BLOCK];
     uint32_t t0 = __nds32__mfsr(NDS32_SR_PFMC0), t, i, pk = in_peak;
-    if (st == ST_LOAD || (uint32_t)in[0] != MAGIC_D || nam_bind) { nam_lost++; out[0] = 0; return; }
+    uint32_t d;
+    if (byp_on != byp_want) {                         /* the bypass sound comes or goes: out, switch, back in */
+        if (byp_g > 65536u / BYP_FADE) byp_g -= 65536u / BYP_FADE; else { byp_g = 0; byp_on = byp_want; }
+    } else if (byp_g < 65536u) byp_g = byp_g + 65536u / BYP_FADE < 65536u ? byp_g + 65536u / BYP_FADE : 65536u;
+    d = dry | byp_on;
+    if (st == ST_LOAD || (uint32_t)in[0] != MAGIC_D || (nam_bind && !d)) { nam_lost++; out[0] = 0; return; }
     {   /* the DSP's blocks, unpacked (pack24.h) */
         uint32_t s = (uint32_t)in[LW_SHIFTS];
         unsigned su = s & 15u, sx[3] = { (s >> 4) & 15u, (s >> 8) & 15u, (s >> 12) & 15u }, sy = (s >> 16) & 15u;
         p24_unpack(in + LW_U, A2R_BLOCK, &su, 1, uu);
-        if (in[LW_DVALID]) { p24_unpack(in + LW_X, A2R_BLOCK * A2R_C, sx, 3, xx); p24_unpack(in + LW_YD, A2R_BLOCK, &sy, 1, yd); }
+        gp5_tuner_listen(uu, A2R_BLOCK);              /* (only while the tuner is shown with our sound, OpenGP5 1.2) */
+        if (in[LW_DVALID] && !d) { p24_unpack(in + LW_X, A2R_BLOCK * A2R_C, sx, 3, xx); p24_unpack(in + LW_YD, A2R_BLOCK, &sy, 1, yd); }
     }
     for (i = 0; i < A2R_BLOCK; i++) {
         int32_t v = uu[i];
@@ -231,7 +262,8 @@ static void on_block(const int32_t *in, int32_t *out)
     in_peak = pk;
     if (pk > nam_lv[0]) nam_lv[0] = pk;
     for (i = 0; i < A2R_BLOCK; i++) { int32_t v = uu[i]; if (v > 0x7FFF0000 || v < -0x7FFF0000) nam_clip[0]++; }
-    if (st == ST_SEND || (uint32_t)in[LW_DSPCRC] != cap.crc) {   /* the DSP does not have this capture yet */
+    if (d && st == ST_SEND) { st = ST_PLAY; gain = 0; }   /* none: nothing to send */
+    if (!d && (st == ST_SEND || (uint32_t)in[LW_DSPCRC] != cap.crc)) {   /* the DSP does not have this capture yet */
         uint32_t total = cap.length / 4u, n = total - woff;
         if ((uint32_t)in[LW_DSPCRC] == cap.crc) { st = ST_PLAY; gain = 0; }
         else {
@@ -244,18 +276,32 @@ static void on_block(const int32_t *in, int32_t *out)
             return;
         }
     }
-    if (!in[LW_DVALID]) { nam_lost++; out[0] = 0; return; }   /* the DSP's layers did not run on this block */
+    if (!d && !in[LW_DVALID]) { nam_lost++; out[0] = 0; return; }   /* the DSP's layers did not run on this block */
     if (st == ST_FADE) {
         gain = gain > UNITY / NAM_FADE_OUT ? gain - UNITY / NAM_FADE_OUT : 0;
         if (!gain) st = ST_LOAD;                       /* this block still goes out, silent; the main loop loads */
     } else if (gain < UNITY) {
         gain = gain + UNITY / NAM_FADE_IN < UNITY ? gain + UNITY / NAM_FADE_IN : UNITY;
     }
-    if (nam_slow >= 50u) { nam_lost++; out[0] = 0; return; }
-    a2r_run(&a2, uu, xx, 0, ymine, 1);
+    if (nam_slow >= 50u && !d) { nam_lost++; out[0] = 0; return; }
     cab_cyc = 0;
-    {   /* the shares added (clamped at full scale), metered: peak since the computer last cleared it, clipped samples */
-        uint32_t pm = nam_lv[1];
+    if (byp_on) {   /* the bypass sound: its input level (relative to the preset's, applied on the DSP), gate, EQ, output */
+        int32_t g = inb_q16;
+        for (i = 0; i < A2R_BLOCK; i++) { int64_t v = ((int64_t)uu[i] * g) >> 16; ys[i] = tone_sat(v); }
+        tone_gate(&tone_b, ys, ys, A2R_BLOCK);
+        for (i = 0; i < A2R_BLOCK; i++) out[LW_Y + i] = ys[i];
+        tone_eq(&tone_b, out + LW_Y, A2R_BLOCK);
+        g = outb_q16;
+        if (byp_g < 65536u) g = (int32_t)(((int64_t)g * (int32_t)byp_g) >> 16);
+        for (i = 0; i < A2R_BLOCK; i++) out[LW_Y + i] = tone_sat(((int64_t)out[LW_Y + i] * g) >> 16);
+        goto finished;
+    }
+    if (d) {   /* no capture: the guitar (after the input level) */
+        for (i = 0; i < A2R_BLOCK; i++) ys[i] = uu[i];
+        if (pk > nam_lv[1]) nam_lv[1] = pk;
+    } else {
+        uint32_t pm = nam_lv[1];   /* the shares added (clamped at full scale), metered: peak since the computer last cleared it, clipped samples */
+        a2r_run(&a2, uu, xx, 0, ymine, 1);
         for (i = 0; i < A2R_BLOCK; i++) {
             int64_t sm = (int64_t)ymine[i] + yd[i];
             uint64_t a = (uint64_t)(sm < 0 ? -sm : sm);
@@ -274,13 +320,15 @@ static void on_block(const int32_t *in, int32_t *out)
         for (i = 0; i < A2R_BLOCK; i++) out[LW_Y + i] = ys[i];
     }
     tone_eq(&tone, out + LW_Y, A2R_BLOCK);               /* the EQ */
-    if (out_q16 != 65536) {                              /* the output level (1.4), saturating */
+    if (out_q16 != 65536 || byp_g < 65536u) {           /* the output level (1.4), saturating; the bypass fade */
         int32_t g = out_q16;
+        if (byp_g < 65536u) g = (int32_t)(((int64_t)g * (int32_t)byp_g) >> 16);
         for (i = 0; i < A2R_BLOCK; i++) {
             int64_t v = ((int64_t)out[LW_Y + i] * g) >> 16;
             out[LW_Y + i] = v > 0x7FFFFFFF ? 0x7FFFFFFF : v < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)v;
         }
     }
+finished:
     {   /* the output (after the IR, the gate and the EQ), metered */
         uint32_t po = nam_lv[2];
         for (i = 0; i < A2R_BLOCK; i++) {
@@ -297,10 +345,10 @@ static void on_block(const int32_t *in, int32_t *out)
     else if (t > NAM_CTL_SLOW) nam_slow++;             /* too slow without it: keep USB and the screen alive, stop the model */
     if (nam_blocks > 100 && t > nam_a2_worst) nam_a2_worst = t;
     out[LW_RTAG] = in[LW_TAG];
-    out[LW_FLAGS] = (int32_t)((nam_bypass & 1u) | 2u);
+    out[LW_FLAGS] = (int32_t)((nam_bypass & 1u) | 2u | d << 2);
     out[LW_SEQ] = (int32_t)(nam_blocks + 1u);          /* the DSP counts repeats / skips */
     out[LW_CTLCYC] = (int32_t)t;
-    out[LW_CAPCRC] = (int32_t)cap.crc;
+    out[LW_CAPCRC] = d ? 0 : (int32_t)cap.crc;
     out[LW_GAIN] = (int32_t)gain;
     out[LW_CAB] = (int32_t)cab_cyc; out[LW_CAB + 1] = (int32_t)cab.cyc_fwd; out[LW_CAB + 2] = (int32_t)cab.cyc_mac;
     out[LW_CAB + 3] = (int32_t)cab.cyc_inv;
@@ -325,8 +373,8 @@ static void on_block(const int32_t *in, int32_t *out)
 int nam_slot_ok(int i) { return i >= 0 && i < NAM_SLOTS && slot_ok[i]; }
 const char *nam_slot_name(int i) { return nam_slot_ok(i) ? slot_name[i] : ""; }
 int nam_current(void) { return cur; }
-uint32_t nam_current_crc(void) { return cap.crc; }   /* the capture playing (the built-in one too) */
-const char *nam_name(void) { return cap.name; }
+uint32_t nam_current_crc(void) { return dry ? 0u : cap.crc; }   /* the capture playing (0: none) */
+const char *nam_name(void) { return dry ? "" : cap.name; }
 int nam_busy(void) { return st != ST_PLAY; }
 unsigned nam_progress(void)                           /* 0..255 through a switch */
 {
@@ -354,7 +402,7 @@ int nam_poll(void)
 {
     static unsigned tick;
     int got = -1;
-    if (st == ST_LOAD) { load(); st = ST_SEND; }     /* (the new tone's IR: firmware.c chooses it) */
+    if (st == ST_LOAD) { load(); st = ST_SEND; }
     else if (st == ST_PLAY && want != cur) st = gain ? ST_FADE : ST_LOAD;   /* chosen during a switch */
     /* one file looked up per call (every 10 ms): finding one checks every storage header, more of them with a full
      * bank (30 captures + 12 IRs). In turn: a capture slot, an IR (its name for the screen); once a second the IR
@@ -369,11 +417,10 @@ int nam_poll(void)
         if (scan_slot(next)) got = next;
         next = (next + 1) % NAM_SLOTS;
     }
-    if (got >= 0) { nam_select(got); return got; }    /* just uploaded: play it */
-    return -2;
+    return got >= 0 ? got : -2;                       /* a new capture there: firmware.c plays it if its preset has the slot */
 }
 
-/* start on `slot` when it holds a capture, else the first slot that does, else the built-in one */
+/* start on `slot` (-1 or an empty one: none) */
 void nam_start(int slot)
 {
     int i;
@@ -382,11 +429,10 @@ void nam_start(int slot)
     cabq_tables();
     cab.variant = 1;                                  /* radix-4, one partition per pass: the fastest measured */
     cabq_set(&cab, 0, 0);
-    tone_init(&tone);
+    tone_init(&tone); tone_init(&tone_b);
     for (i = 0; i < NAM_SLOTS; i++) scan_slot(i);
     for (i = 0; i < NAM_IRS; i++) scan_ir(i);
-    if (!nam_slot_ok(slot)) for (slot = -1, i = 0; i < NAM_SLOTS && slot < 0; i++) if (slot_ok[i]) slot = i;
-    want = slot;
+    want = nam_slot_ok(slot) ? slot : -1;
     load();                                           /* (its IR: firmware.c chooses it) */
     st = ST_SEND; gain = 0;
     gp5_link_start(on_block);

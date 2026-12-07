@@ -3,7 +3,7 @@
 
   a2r_export.py model.nam calib48k.wav out.h     a C header (the model compiled in)
   a2r_export.py model.nam calib48k.wav out.a2r   a capture file for the pedal (a2r_blob.h; OpenGP5 Launchpad loads these)
-  a2r_export.py model.nam calib48k.wav out.inc   the capture file as a C array (a built-in default capture)
+  a2r_export.py model.nam calib48k.wav out.inc   the capture file as a C array (a capture compiled in)
   [--headroom 4] [--name "shown on the screen"]
 calib48k.wav may be the word synth: calib_synth.py's made-up signal instead of NAM's input recording.
 Formats: see a2r.h. Ranges come from tools/a2q_export.py's float forward over the calibration audio
