@@ -194,8 +194,8 @@ static void foot_mode_toggle(void)
 
 static void choose(int s)
 {
-    if (s == nam_current()) return;
     preset_set_active_slot(s);
+    if (s == nam_current()) return;
     nam_select(s);
     save_slot(s);
     loading_until = ticks + LOADING_MIN;

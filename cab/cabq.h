@@ -62,6 +62,7 @@ typedef struct {
     int32_t prev[CABQ_B];                    /* the previous block's input (shifted) */
     uint32_t h[CABQ_BINS * CABQ_MAX_P];      /* IR partition spectra x 2^-eh, Q15 pairs (re low, im high), [bin][partition] */
     int32_t x[CABQ_BINS * CABQ_MAX_P * 2];   /* input spectra, (re, im) pairs, [bin][ring slot]; rows of p (in use) */
+    int32_t buf[CABQ_N], Yr[CABQ_BINS], Yi[CABQ_BINS]; /* work space stays off the audio interrupt stack */
 #ifdef CABQ_CYCLES
     uint32_t cyc_fwd, cyc_mac, cyc_inv;
 #endif
@@ -296,7 +297,7 @@ static void cabq_set(cabq_t *c, const float *h, int n)
 /* one block: in[64] (Q31) -> out[64] (Q31; may be the same array) */
 static void cabq_run(cabq_t *c, const int32_t *in, int32_t *out)
 {
-    int32_t buf[CABQ_N], Yr[CABQ_BINS], Yi[CABQ_BINS];
+    int32_t *buf = c->buf, *Yr = c->Yr, *Yi = c->Yi;
     int P = c->p, h;
     if (!P) { if (out != in) for (int i = 0; i < CABQ_B; i++) out[i] = in[i]; return; }
 #ifdef CABQ_CYCLES

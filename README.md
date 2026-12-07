@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/OpenGP5/NAM-Loader/releases/latest"><img alt="Version 1.4.0" src="https://img.shields.io/badge/version-1.4.0-3cc0c1?style=flat-square"></a>
-  <a href="https://github.com/OpenGP5/OpenGP5"><img alt="Built on OpenGP5 1.0.0" src="https://img.shields.io/badge/built%20on-OpenGP5%201.0.0-5b6b7b?style=flat-square"></a>
+  <a href="https://github.com/OpenGP5/OpenGP5"><img alt="Built on OpenGP5 1.1.0" src="https://img.shields.io/badge/built%20on-OpenGP5%201.1.0-5b6b7b?style=flat-square"></a>
   <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-3ee8b5?style=flat-square"></a>
 </p>
 
@@ -136,11 +136,11 @@ The model is split across both of the pedal's processors: the DSP runs the first
 | `dsp/firmware.h` | The DSP's layers, the bypass and the dry signal |
 | `tone.h` | The noise gate and the 3-band EQ, in fixed point |
 | `cab/cabq.h` | The cab IR: a fixed-point partitioned FFT convolver |
-| `firmware.json`, `params.h` | Who it is (OpenGP5 1.0) and its parameters: cab IR, taps, gate, bass, mid, treble, the IR chosen, the capture playing, output and input level |
+| `firmware.json`, `params.h` | Who it is (OpenGP5 1.1) and its parameters: cab IR, taps, gate, bass, mid, treble, the IR chosen, the capture playing, output and input level |
 | `default_capture.inc` | The built-in capture (see `CAPTURE-LICENSE.txt`) |
 | `tools/a2r_export.py` | Converts a `.nam` file into a capture file, with Calibrate and Normalize (`--no-calibration`, `--no-level`); needs numpy and soundfile |
 | `tools/make_cab.py` | Converts a `.wav` IR into a cab file (the older float format, which the pedal still plays); needs numpy, soundfile and scipy |
-| `opengp5/` | The platform, a git submodule pinned to a tested release (1.0.0) |
+| `opengp5/` | The platform, a git submodule pinned to a tested release (1.1.0) |
 
 ## Licence
 
