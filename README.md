@@ -102,7 +102,7 @@ and written into a slot. Drop it onto a slot in the list to put it exactly there
 
 | Version | Changes |
 |---|---|
-| 1.6.0 | The sound is always one of the 8 presets, and changes are saved into it; presets are on or off, and the foot switch steps through the ones that are on; a preset can have no capture (the guitar through the gate, IR, EQ and levels); IRs belong to presets, not captures; bypass has its own gate, EQ and levels, and turning PARA in the tuner mutes it or not; presets are named Preset 1 to Preset 8 until you rename them; the volume is no longer on the screen (the knob shows it); the built-in demo capture is gone. Needs OpenGP5 1.2 |
+| 1.6.0 | The sound is always one of the 8 presets, and changes are saved into it; presets are on or off, and the foot switch steps through the ones that are on; a preset can have no capture (the guitar through the gate, IR, EQ and levels); IRs belong to presets, not captures; bypass has its own gate, EQ and levels, and turning PARA in the tuner mutes it or not; presets are named Preset 1 to Preset 8 until you rename them; the volume is no longer on the screen (the knob shows it); steadier timing on the DSP (no late blocks, which could glitch now and then); the built-in demo capture is gone. Needs OpenGP5 1.2 |
 | 1.5.0 | On OpenGP5 1.1: 8 presets (capture, IR and tone), a tap of the foot switch steps through them; hold it to bypass, with the tuner shown and the guitar dry or muted |
 | 1.4.0 | On OpenGP5 1.0: USB audio (record and play through the pedal); an input and an output level for each capture; IRs as loud as captures without one (Launchpad 0.4.0) |
 | 1.3.1 | Launchpad can switch the capture playing (*Play on the pedal*) |

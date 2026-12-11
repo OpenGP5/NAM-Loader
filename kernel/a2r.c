@@ -190,6 +190,12 @@ static int32_t *room(a2r_layer_rt_t *L)      /* this layer's history: make room 
 /* One block through layers l0..l1-1. u: the guitar input (Q31; every layer mixes it in). xin: the residual stream
  * into layer l0 (rows of 3), or 0 when l0 = 0 (made from u). xout: the stream out of layer l1-1, for the other chip
  * (unused when l1 is the last layer). out: this chip's share of the output (Q31), with the head bias if bias. */
+#if defined(__arm__)
+/* On the DSP (Cortex-M4, code run from flash through its cache): at the start of a 32-byte cache line, so its loops
+ * sit the same way whatever comes before it. Moved 12 bytes by unrelated code, it ran ~5 % of a block slower and
+ * blocks came late (NAM Loader 1.6.0, 2026-12-11) */
+__attribute__((aligned(32)))
+#endif
 void a2r_run(a2r_state_t *s, const int32_t *u, const int32_t *xin, int32_t *xout, int32_t *out, int bias)
 {
     const a2r_model_t *m = s->m;
