@@ -11,7 +11,8 @@
   "audio": {
     "sample_rate": 48000,
     "link_words": 264,
-    "link_early": true
+    "link_early": true,
+    "commands_in_ram": true
   },
   "usb_audio": { "record_from": "control" },
   "control": {

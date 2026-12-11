@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/OpenGP5/NAM-Loader/releases/latest"><img alt="Version 1.6.0" src="https://img.shields.io/badge/version-1.6.0-3cc0c1?style=flat-square"></a>
-  <a href="https://github.com/OpenGP5/OpenGP5"><img alt="Built on OpenGP5 1.1.0" src="https://img.shields.io/badge/built%20on-OpenGP5%201.1.0-5b6b7b?style=flat-square"></a>
+  <a href="https://github.com/OpenGP5/OpenGP5"><img alt="Built on OpenGP5 1.2.0" src="https://img.shields.io/badge/built%20on-OpenGP5%201.2.0-5b6b7b?style=flat-square"></a>
   <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-3ee8b5?style=flat-square"></a>
 </p>
 
@@ -102,7 +102,7 @@ and written into a slot. Drop it onto a slot in the list to put it exactly there
 
 | Version | Changes |
 |---|---|
-| 1.6.0 | The sound is always one of the 8 presets, and changes are saved into it; presets are on or off, and the foot switch steps through the ones that are on; a preset can have no capture (the guitar through the gate, IR, EQ and levels); IRs belong to presets, not captures; bypass has its own gate, EQ and levels, and turning PARA in the tuner mutes it or not; presets are named Preset 1 to Preset 8 until you rename them; the volume is no longer on the screen (the knob shows it); steadier timing on the DSP (no late blocks, which could glitch now and then); the built-in demo capture is gone. Needs OpenGP5 1.2 |
+| 1.6.0 | The sound is always one of the 8 presets, and changes are saved into it; presets are on or off, and the foot switch steps through the ones that are on; a preset can have no capture (the guitar through the gate, IR, EQ and levels); IRs belong to presets, not captures; bypass has its own gate, EQ and levels, and turning PARA in the tuner mutes it or not; presets are named Preset 1 to Preset 8 until you rename them; the volume is no longer on the screen (the knob shows it); steadier timing on the DSP (no late blocks, which could glitch now and then, also while turning VOL or changing settings from Launchpad); the built-in demo capture is gone. Needs OpenGP5 1.2 |
 | 1.5.0 | On OpenGP5 1.1: 8 presets (capture, IR and tone), a tap of the foot switch steps through them; hold it to bypass, with the tuner shown and the guitar dry or muted |
 | 1.4.0 | On OpenGP5 1.0: USB audio (record and play through the pedal); an input and an output level for each capture; IRs as loud as captures without one (Launchpad 0.4.0) |
 | 1.3.1 | Launchpad can switch the capture playing (*Play on the pedal*) |
@@ -154,7 +154,7 @@ The model is split across both of the pedal's processors: the DSP runs the first
 | `firmware.json`, `params.h` | Who it is (OpenGP5 1.0) and its parameters: cab IR, taps, gate, bass, mid, treble, the IR chosen, the capture playing, output and input level |
 | `tools/a2r_export.py` | Converts a `.nam` file into a capture file, with Calibrate and Normalize (`--no-calibration`, `--no-level`); needs numpy and soundfile |
 | `tools/make_cab.py` | Converts a `.wav` IR into a cab file (the older float format, which the pedal still plays); needs numpy, soundfile and scipy |
-| `opengp5/` | The platform, a git submodule pinned to a tested release (1.1.0) |
+| `opengp5/` | The platform, a git submodule pinned to a tested release (1.2.0) |
 
 ## Licence
 
