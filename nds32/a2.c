@@ -63,15 +63,15 @@ void nam_out_level(uint8_t v)
 }
 
 /* The bypass sound (1.6): while bypassed with the guitar heard, the guitar goes through the bypass's own input level,
- * gate, EQ and output level (no capture, no IR), and the tuner listens. The capture stays on the DSP, so coming back is
- * at once. Switching either way fades out and in over BYP_FADE blocks. */
+ * gate, EQ and output level (no capture, no IR), and the tuner listens. Muted (byp 2), nothing; the tuner still listens.
+ * The capture stays on the DSP, so coming back is at once. Every switch fades out and in over BYP_FADE blocks. */
 #define BYP_FADE 8u                                  /* blocks: 11 ms at 48 kHz, each way */
 static tone_t tone_b;
 static volatile int32_t outb_q16 = 65536, inb_q16 = 65536;
 static volatile uint32_t byp_want;
 static uint32_t byp_on, byp_g = 65536;               /* the sound playing (bypass or not) and its fade, Q16 */
 static int32_t db_q16(float db) { return (int32_t)(65536.0f * expf(db * 0.115129255f) + 0.5f); }
-void nam_bypass_sound(int on) { byp_want = on != 0; }   /* (main loop: called every tick) */
+void nam_bypass_sound(int on) { byp_want = on == 2 ? 2u : on != 0; }   /* (main loop: called every tick) */
 int nam_bypass_playing(void) { return (int)byp_on; }
 void nam_bypass_tone(uint8_t gate, uint8_t bass, uint8_t mid, uint8_t treble, uint8_t output, int input_steps)
 {
@@ -236,14 +236,28 @@ static int scan_slot(int i)
     return fresh;
 }
 
+/* y *= level (Q16) x a gain that goes from g0 to g1 (Q16) across the block, a step every sample: a fade without the
+ * steps of 1/BYP_FADE at each block a gain per block would make; saturating */
+static void fade(int32_t *y, int32_t level, uint32_t g0, uint32_t g1)
+{
+    int32_t gs = (int32_t)(((int64_t)level * (int32_t)g0) >> 16), ge = (int32_t)(((int64_t)level * (int32_t)g1) >> 16);
+    int32_t dg = (ge - gs) / (int32_t)A2R_BLOCK;
+    unsigned i;
+    for (i = 0; i < A2R_BLOCK; i++) {
+        int64_t v = ((int64_t)y[i] * (gs + dg * (int32_t)(i + 1u))) >> 16;
+        y[i] = v > 0x7FFFFFFF ? 0x7FFFFFFF : v < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)v;
+    }
+}
+
 static void on_block(const int32_t *in, int32_t *out)
 {
     static int32_t ys[A2R_BLOCK];
     static int32_t uu[A2R_BLOCK], xx[A2R_BLOCK * A2R_C], yd[A2R_BLOCK];
     uint32_t t0 = __nds32__mfsr(NDS32_SR_PFMC0), t, i, pk = in_peak;
-    uint32_t d;
+    uint32_t d, g_was = byp_g;                       /* (the fade: from g_was to byp_g across this block, a step a sample) */
     if (byp_on != byp_want) {                         /* the bypass sound comes or goes: out, switch, back in */
-        if (byp_g > 65536u / BYP_FADE) byp_g -= 65536u / BYP_FADE; else { byp_g = 0; byp_on = byp_want; }
+        if (!byp_g) byp_on = byp_want;                 /* (faded all the way out in the block before: switch, silent) */
+        else byp_g = byp_g > 65536u / BYP_FADE ? byp_g - 65536u / BYP_FADE : 0;
     } else if (byp_g < 65536u) byp_g = byp_g + 65536u / BYP_FADE < 65536u ? byp_g + 65536u / BYP_FADE : 65536u;
     d = dry | byp_on;
     if (st == ST_LOAD || (uint32_t)in[0] != MAGIC_D || (nam_bind && !d)) { nam_lost++; out[0] = 0; return; }
@@ -285,6 +299,10 @@ static void on_block(const int32_t *in, int32_t *out)
     }
     if (nam_slow >= 50u && !d) { nam_lost++; out[0] = 0; return; }
     cab_cyc = 0;
+    if (byp_on == 2u) {   /* muted (the fade to here was on the way out of the sound before) */
+        for (i = 0; i < A2R_BLOCK; i++) out[LW_Y + i] = 0;
+        goto finished;
+    }
     if (byp_on) {   /* the bypass sound: its input level (relative to the preset's, applied on the DSP), gate, EQ, output */
         int32_t g = inb_q16;
         for (i = 0; i < A2R_BLOCK; i++) { int64_t v = ((int64_t)uu[i] * g) >> 16; ys[i] = tone_sat(v); }
@@ -292,8 +310,8 @@ static void on_block(const int32_t *in, int32_t *out)
         for (i = 0; i < A2R_BLOCK; i++) out[LW_Y + i] = ys[i];
         tone_eq(&tone_b, out + LW_Y, A2R_BLOCK);
         g = outb_q16;
-        if (byp_g < 65536u) g = (int32_t)(((int64_t)g * (int32_t)byp_g) >> 16);
-        for (i = 0; i < A2R_BLOCK; i++) out[LW_Y + i] = tone_sat(((int64_t)out[LW_Y + i] * g) >> 16);
+        if (byp_g < 65536u || g_was < 65536u) fade(out + LW_Y, g, g_was, byp_g);
+        else for (i = 0; i < A2R_BLOCK; i++) out[LW_Y + i] = tone_sat(((int64_t)out[LW_Y + i] * g) >> 16);
         goto finished;
     }
     if (d) {   /* no capture: the guitar (after the input level) */
@@ -320,9 +338,9 @@ static void on_block(const int32_t *in, int32_t *out)
         for (i = 0; i < A2R_BLOCK; i++) out[LW_Y + i] = ys[i];
     }
     tone_eq(&tone, out + LW_Y, A2R_BLOCK);               /* the EQ */
-    if (out_q16 != 65536 || byp_g < 65536u) {           /* the output level (1.4), saturating; the bypass fade */
+    if (byp_g < 65536u || g_was < 65536u) fade(out + LW_Y, out_q16, g_was, byp_g);   /* the level and the bypass fade */
+    else if (out_q16 != 65536) {                         /* the output level (1.4), saturating */
         int32_t g = out_q16;
-        if (byp_g < 65536u) g = (int32_t)(((int64_t)g * (int32_t)byp_g) >> 16);
         for (i = 0; i < A2R_BLOCK; i++) {
             int64_t v = ((int64_t)out[LW_Y + i] * g) >> 16;
             out[LW_Y + i] = v > 0x7FFFFFFF ? 0x7FFFFFFF : v < -0x7FFFFFFF ? -0x7FFFFFFF : (int32_t)v;

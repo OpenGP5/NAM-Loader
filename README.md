@@ -56,6 +56,7 @@ preset itself. Three dots in the header show which page you're on.
 | **Hold PARA** | The TONE page of the preset playing: input level, gate, bass, mid, treble and output level. In the presets: turn the highlighted one on or off |
 | **Foot switch** | Tap: the next preset that is on |
 | **Hold the foot switch** (0.5 s) | Bypass, with the tuner on the screen; press the foot switch or PARA to end it |
+| **Turn PARA in the tuner** | Right: hear the guitar (THRU). Left: muted, to tune quietly |
 | **Volume knob** | Output level |
 
 ### Presets
@@ -63,6 +64,8 @@ preset itself. Three dots in the header show which page you're on.
 There are 8 presets, and the sound is always one of them. Each has a capture or none, an IR or none, and its own
 gate, EQ and levels, so one capture can be in several presets with different IRs or settings. Whatever you change, on
 the pedal or in Launchpad, goes into the preset playing and is saved 2 seconds later.
+
+Presets are called Preset 1 to Preset 8 until you rename one in Launchpad.
 
 A preset is **on** or **off**. A tap of the foot switch plays the next preset that is on. They all start off; choosing
 a capture or an IR for one turns it on. You can also turn one on or off yourself: on the PRESET page push PARA, turn
@@ -72,8 +75,8 @@ A preset with **no capture** plays your guitar straight through its gate, IR, EQ
 gate preset, or with only an IR when your amp sound comes from somewhere else in your chain.
 
 While bypassed, the pedal shows its tuner and plays your guitar through the bypass's own input level, gate, EQ and
-output level (no capture, no IR), set on Launchpad's Tones page. They start neutral. You can also mute the bypass, to
-tune quietly.
+output level (no capture, no IR), set on Launchpad's Tones page. They start neutral. To tune quietly, turn PARA to the
+left while the tuner shows (MUTE under TUNER); to the right to hear the guitar again (THRU). The pedal remembers it.
 
 While you browse a list, the sound keeps playing; after 5 seconds without turning, the list closes. The pedal
 remembers which preset was playing when you power it off.
@@ -99,7 +102,7 @@ and written into a slot. Drop it onto a slot in the list to put it exactly there
 
 | Version | Changes |
 |---|---|
-| 1.6.0 | The sound is always one of the 8 presets, and changes are saved into it; presets are on or off, and the foot switch steps through the ones that are on; a preset can have no capture (the guitar through the gate, IR, EQ and levels); IRs belong to presets, not captures; bypass has its own gate, EQ and levels; the built-in demo capture is gone. Needs OpenGP5 1.2 |
+| 1.6.0 | The sound is always one of the 8 presets, and changes are saved into it; presets are on or off, and the foot switch steps through the ones that are on; a preset can have no capture (the guitar through the gate, IR, EQ and levels); IRs belong to presets, not captures; bypass has its own gate, EQ and levels, and turning PARA in the tuner mutes it or not; presets are named Preset 1 to Preset 8 until you rename them; the volume is no longer on the screen (the knob shows it); the built-in demo capture is gone. Needs OpenGP5 1.2 |
 | 1.5.0 | On OpenGP5 1.1: 8 presets (capture, IR and tone), a tap of the foot switch steps through them; hold it to bypass, with the tuner shown and the guitar dry or muted |
 | 1.4.0 | On OpenGP5 1.0: USB audio (record and play through the pedal); an input and an output level for each capture; IRs as loud as captures without one (Launchpad 0.4.0) |
 | 1.3.1 | Launchpad can switch the capture playing (*Play on the pedal*) |

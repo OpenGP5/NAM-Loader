@@ -24,8 +24,9 @@ void nam_cab_limit(unsigned taps);     /* at most this many taps of the IR file,
 unsigned nam_cab_get_limit(void);
 unsigned nam_cab_len(void);            /* taps in use, 0 = no IR file */
 void nam_tone(uint8_t gate, uint8_t bass, uint8_t mid, uint8_t treble);
-/* 1.6: the bypass sound (the guitar through its own gate, EQ and levels, while the tuner listens), on or off, and its
- * settings: as nam_tone / nam_out_level, input_steps = its input level minus the preset's, in 0.5 dB steps */
+/* 1.6: the bypass sound (the guitar through its own gate, EQ and levels, while the tuner listens): on 0 the preset,
+ * 1 the bypass sound, 2 muted (the tuner still listens); and its settings: as nam_tone / nam_out_level, input_steps =
+ * its input level minus the preset's, in 0.5 dB steps */
 void nam_bypass_sound(int on);
 int nam_bypass_playing(void);
 void nam_bypass_tone(uint8_t gate, uint8_t bass, uint8_t mid, uint8_t treble, uint8_t output, int input_steps);

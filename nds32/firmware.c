@@ -13,7 +13,8 @@
  *   hold PARA     the TONE page of the preset playing (0.6 s; again to leave, or 10 s untouched):
  *                 turn to pick a row, push to adjust it (turn), push again to pick
  *   foot switch   tap (on release): the next preset that is on; hold 0.5 s: bypass, with the tuner shown (OpenGP5
- *                 1.1), the guitar dry or muted (the BYPASS parameter); a press of either control ends it
+ *                 1.1), the guitar dry or muted (the BYPASS parameter); a press of either control ends it. In the
+ *                 tuner, turn PARA: clockwise the guitar (THRU), anticlockwise muted (OpenGP5 1.2 fw_tuner_turn)
  *   volume knob   output level
  * A preset without a capture plays the guitar straight through its gate, IR, EQ and levels (a2.c): a tuner and gate
  * preset, or an IR for an amp elsewhere in the chain.
@@ -21,9 +22,9 @@
  * Screen (160 x 80, yellow on near-black, the platform's sans font):
  *   header  NAM, CAB or PRESET (three dots: the page) / LOADING nn / BANK / CABS / PRESETS; on the right slot nn / 30,
  *           IR nn / 12, Pn (Pn off: not in the foot switch's round)
- *   name    the capture's name (NAM), the IR's (CAB) or the preset's (PRESET), large; a name wider than the screen
- *           slides to its end and back
- *   footer  input meter and the volume; while switching, a progress bar */
+ *   name    the capture's name (NAM), the IR's (CAB) or the preset's (PRESET: its own, else "Preset n"), large; a
+ *           name wider than the screen slides to its end and back
+ *   footer  the input meter (the volume knob shows its own level); while switching, a progress bar */
 #include "gp5_firmware.h"
 #include "gp5_params.h"
 #include "gp5_fmt.h"
@@ -151,15 +152,15 @@ static void set_on(int on)                           /* the preset playing */
 {
     if (gp5_param_set(GP5_P_ON, on)) { pin[pcur()].on = (uint8_t)(on != 0); save_soon(); }
 }
-/* a preset's name: its own, else its capture's, else its IR's, else "blank" */
+/* a preset's name: its own, else "Preset 1" .. "Preset 8" (1.6; the capture's name had been the default, and went
+ * stale once another capture was chosen for the preset) */
 static const char *preset_label(unsigned n)
 {
+    static char dflt[NP][9];
     const char *nm = gp5_preset_name(n);
-    int cur = (int)n == pcur(), sl = cur ? (int)gp5_param(GP5_P_SLOT) : pin[n].slot, ir = cur ? (int)gp5_param(GP5_P_IR) : pin[n].ir;
     if (nm[0]) return nm;
-    if (sl && nam_slot_ok(sl - 1)) return nam_slot_name(sl - 1);
-    if (ir && nam_ir_ok(ir - 1)) return nam_ir_name(ir - 1);
-    return "blank";
+    if (!dflt[n][0]) { const char *t = "Preset "; unsigned i; for (i = 0; t[i]; i++) dflt[n][i] = t[i]; dflt[n][i] = (char)('1' + n); dflt[n][i + 1] = 0; }
+    return dflt[n];
 }
 static void note_show(const char *t) { unsigned i; for (i = 0; i < sizeof note - 1u && t[i]; i++) note[i] = t[i]; note[i] = 0; note_until = ticks + 150u; }
 
@@ -208,10 +209,15 @@ void fw_init(void)
 static uint32_t foot_t0;
 static uint8_t foot_down, foot_held;
 static void bypass_sound(void)                       /* what is heard while the tuner is shown */
-{
+{   /* (always this firmware's sound, muted by fading its own: switching between it and the platform's silence while
+     * the tuner is shown would hand the sound between the processors, which isn't smooth) */
     int guitar = gp5_param(GP5_P_BYPASS) == 0;
-    gp5_tuner_sound(guitar ? GP5_TUNER_FIRMWARE : 0);
-    nam_bypass_sound(guitar);
+    gp5_tuner_sound(guitar ? GP5_TUNER_FIRMWARE : GP5_TUNER_FIRMWARE_MUTED);
+    nam_bypass_sound(guitar ? 1 : 2);
+}
+void fw_tuner_turn(int detents)                     /* (OpenGP5 1.2) PARA in the tuner: clockwise the guitar, back muted */
+{
+    if (detents && gp5_param_set(GP5_P_BYPASS, detents > 0 ? 0 : 1)) bypass_sound();   /* (saved by the platform) */
 }
 static void bypass(void)
 {
@@ -460,12 +466,12 @@ static int scroll_off(const char *s, unsigned t)
     }
 }
 
-/* input meter (-48 .. 0 dBFS) and the volume; or a progress bar while switching */
+/* the input meter (-48 .. 0 dBFS) across the screen, or a progress bar while switching. (Until 1.6 the volume was
+ * shown too: the knob shows its own position.) */
 static unsigned meter;                               /* 0..128, falls slowly */
 static void draw_foot(unsigned mode)
 {
-    char v[8] = "VOL 100";
-    unsigned pct = (gp5_knob() * 100u + 127u) / 255u, w, p = nam_take_peak(), l16 = 0, m;
+    unsigned w, p = nam_take_peak(), l16 = 0, m;
     bh = FOOT_H; fill(BG);
     if (p) { unsigned b = 31u - (unsigned)__builtin_clz(p); l16 = b * 16u + (b >= 4 ? (p >> (b - 4)) & 15u : 0u); }
     m = l16 > 23u * 16u ? l16 - 23u * 16u : 0u;       /* log2 above 2^23 (-48 dB) in 1/16 */
@@ -475,13 +481,9 @@ static void draw_foot(unsigned mode)
         w = (W - 2u * MARGIN) * nam_progress() / 255u;
         box(MARGIN, 8, W - 2 * MARGIN, 4, TRACK); box(MARGIN, 8, (int)w, 4, YELLOW);
     } else {
-        int tx;
-        v[4] = pct >= 100 ? '1' : ' '; v[5] = pct >= 10 ? (char)('0' + pct / 10 % 10) : ' '; v[6] = (char)('0' + pct % 10);
-        tx = W - MARGIN - gp5_text_width(&gp5_font_sans_12, "VOL 100");
-        text(tx, 14, &gp5_font_sans_12, v, DIM);
-        w = (unsigned)(tx - 6 - MARGIN);
-        box(MARGIN, 7, (int)w, 4, TRACK);
-        box(MARGIN, 7, (int)(w * meter / 128u), 4, mode == 1 ? GHOST : YELLOW);
+        w = W - 2u * MARGIN;
+        box(MARGIN, 8, (int)w, 4, TRACK);
+        box(MARGIN, 8, (int)(w * meter / 128u), 4, mode == 1 ? GHOST : YELLOW);
     }
     gp5_blit(0, FOOT_Y, W, FOOT_H, band);
 }
