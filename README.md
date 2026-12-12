@@ -46,14 +46,17 @@ settings kept per capture before 1.6 aren't used: a preset saved in 1.5 keeps it
 
 ## Controls
 
-The screen has three pages for the preset playing: **NAM** shows its capture, **CAB** its IR and **PRESET** the
-preset itself. Three dots in the header show which page you're on.
+The screen has four header tabs: **PRESET**, **NAM**, **IR** and **TONE**. The selected tab's page is already visible;
+turn PARA to move through tabs and pages together. NAM and IR show their bank previews with the current item marked
+but not highlighted. Push PARA on PRESET, NAM or IR to enter its bank with the selection highlighted, or on TONE to
+open its settings. Choosing an item from a bank returns to the tabs. The active tab has a yellow background. Inactive
+tabs use yellow text when the current preset is on, a NAM or IR is selected, or the preset's TONE differs from neutral.
 
 | Control | Does |
 |---|---|
-| **Turn PARA** | Switch between the NAM, CAB and PRESET pages. In a list: move through it |
-| **Push PARA** | On NAM: the 30 capture slots, with NONE. On CAB: the IRs, with NONE. On PRESET: the 8 presets. In a list: choose the highlighted one |
-| **Hold PARA** | The TONE page of the preset playing: input level, gate, bass, mid, treble and output level. In the presets: turn the highlighted one on or off |
+| **Turn PARA** | In the tabs: move between PRESET, NAM, IR and TONE; the page display follows. On a focused page: return to tabs and move. In a list or TONE: move through rows |
+| **Push PARA** | On PRESET, NAM or IR: open its bank. In a bank: choose the highlighted item and return to tabs. On TONE: open settings; BACK returns to tabs; push a setting to toggle adjustment |
+| **Hold PARA** | In the preset bank: turn the highlighted preset on or off |
 | **Foot switch** | Tap: the next preset that is on |
 | **Hold the foot switch** (0.5 s) | Bypass, with the tuner on the screen; press the foot switch or PARA to end it |
 | **Turn PARA in the tuner** | Right: hear the guitar (THRU). Left: muted, to tune quietly |
