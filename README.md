@@ -96,7 +96,7 @@ Load them on [Launchpad's Tones page](https://opengp5.github.io/docs/launchpad/t
 
 | Version | Changes |
 |---|---|
-| 1.7.0 | PRESET page: the preset's name, with the capture and the IR below it. TONE page: knobs and a fader, contributed by scottvincent. Inactive tabs are grey. Levels show one decimal place. Removed: the input meter |
+| 1.7.0 | Four tabs: PRESET, NAM, IR (formerly CAB) and TONE. TONE opens with a press of PARA on its tab. PRESET page: the preset's name, with the capture and the IR below it. TONE page: knobs and a fader. Tabs and TONE page contributed by scottvincent. Levels show one decimal place. Removed: the input meter |
 | 1.6.0 | The active sound is always one of the 8 presets, and changes are saved to it. Presets can be turned on and off. Presets without a capture. IRs belong to presets. Separate gate, EQ and levels for bypass. Mute in the tuner. Fixed: late audio blocks. Removed: the built-in demo capture. Requires OpenGP5 1.2 |
 | 1.5.0 | 8 presets with capture, IR and tone. The foot switch steps through presets. Hold it for bypass and the tuner. Requires OpenGP5 1.1 |
 | 1.4.0 | USB audio. Input and output levels for each capture. Cab IRs no longer change the loudness. Requires OpenGP5 1.0 |
