@@ -3,7 +3,7 @@
 <p align="center"><b>Firmware for the Valeton GP-5 that plays Neural Amp Modeler captures.</b></p>
 
 <p align="center">
-  <a href="https://github.com/OpenGP5/NAM-Loader/releases/latest"><img alt="Version 1.6.0" src="https://img.shields.io/badge/version-1.6.0-3cc0c1?style=flat-square"></a>
+  <a href="https://github.com/OpenGP5/NAM-Loader/releases/latest"><img alt="Version 1.7.0" src="https://img.shields.io/badge/version-1.7.0-3cc0c1?style=flat-square"></a>
   <a href="https://github.com/OpenGP5/OpenGP5"><img alt="Built on OpenGP5 1.2.0" src="https://img.shields.io/badge/built%20on-OpenGP5%201.2.0-5b6b7b?style=flat-square"></a>
   <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-3ee8b5?style=flat-square"></a>
 </p>
@@ -24,7 +24,7 @@ NAM Loader runs [Neural Amp Modeler](https://github.com/sdatkinson/neural-amp-mo
 - The pedal runs the full A2-Lite network in fixed point, with 16-bit weights and a 32-bit signal. The difference from
   NAM's floating-point output is about -65 dB on guitar.
 
-<p align="center"><img src="docs/screens.webp" alt="The pedal's screen: the PRESET page, the NAM page with the capture list, and the TONE page" width="820"></p>
+<p align="center"><img src="docs/screens.webp" alt="The pedal's screen: the PRESET page with the preset, capture and IR, the NAM page with the capture list, and the TONE page with knobs" width="820"></p>
 
 > [!NOTE]
 > Read [Before you flash](https://opengp5.github.io/docs/get-started/safety/) first. Installing NAM Loader erases the
@@ -96,6 +96,7 @@ Load them on [Launchpad's Tones page](https://opengp5.github.io/docs/launchpad/t
 
 | Version | Changes |
 |---|---|
+| 1.7.0 | PRESET page: the preset's name, with the capture and the IR below it. TONE page: knobs and a fader, contributed by scottvincent. Inactive tabs are grey. Levels show one decimal place. Removed: the input meter |
 | 1.6.0 | The active sound is always one of the 8 presets, and changes are saved to it. Presets can be turned on and off. Presets without a capture. IRs belong to presets. Separate gate, EQ and levels for bypass. Mute in the tuner. Fixed: late audio blocks. Removed: the built-in demo capture. Requires OpenGP5 1.2 |
 | 1.5.0 | 8 presets with capture, IR and tone. The foot switch steps through presets. Hold it for bypass and the tuner. Requires OpenGP5 1.1 |
 | 1.4.0 | USB audio. Input and output levels for each capture. Cab IRs no longer change the loudness. Requires OpenGP5 1.0 |
