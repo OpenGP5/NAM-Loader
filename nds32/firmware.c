@@ -52,8 +52,9 @@ int gp5_params_store_changed(uint32_t id);
 #define NP 8u                                        /* presets (firmware.json) */
 
 typedef struct { uint8_t r, g, b; } rgb_t;
-static const rgb_t BG = { 12, 11, 8 }, YELLOW = { 255, 199, 44 }, INK = { 244, 242, 236 }, DIM = { 144, 142, 134 },
-                   GHOST = { 78, 76, 72 }, TRACK = { 40, 38, 34 }, ONYEL = { 28, 22, 4 };
+static const rgb_t BG = { 12, 11, 8 }, YELLOW = { 255, 199, 44 }, WHITE = { 255, 255, 255 }, BLACK = { 0, 0, 0 }, INK = { 244, 242, 236 }, DIM = { 144, 142, 134 },
+                   GHOST = { 78, 76, 72 }, TRACK = { 40, 38, 34 }, ONYEL = { 28, 22, 4 },
+                   GREEN = { 40, 245, 100 }, RED = { 255, 50, 45 };
 static uint32_t rgb(rgb_t c) { return ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | c.b; }
 
 /* ---- controls ---- */
@@ -258,14 +259,14 @@ void fw_param_changed(unsigned id)
     if ((id >= GP5_P_BGATE && id <= GP5_P_BINPUT) || id == GP5_P_INPUT) bypass_apply();   /* (INPUT: the bypass's is relative) */
     if (gp5_param_table[id].flags & GP5_P_PRESET) save_soon();   /* (SLOT and IR: fw_tick follows them) */
 }
-/* steps of 0.5 dB -> "-3.5 dB", "+12 dB", "0 dB" */
+/* steps of 0.5 dB -> "-3.5 dB", "+12.0 dB", "0.0 dB" */
 static void half_db(char *t, int steps)
 {
     unsigned n = 0, a = (unsigned)(steps < 0 ? -steps : steps), w = a / 2u;
     if (steps) t[n++] = steps < 0 ? '-' : '+';
     if (w >= 10u) t[n++] = (char)('0' + w / 10u);
     t[n++] = (char)('0' + w % 10u);
-    if (a & 1u) { t[n++] = '.'; t[n++] = '5'; }
+    t[n++] = '.'; t[n++] = (a & 1u) ? '5' : '0';
     t[n++] = ' '; t[n++] = 'd'; t[n++] = 'B'; t[n] = 0;
 }
 int fw_param_text(unsigned id, int32_t v, char *t)  /* "Off", "-55 dB", "+3 dB", "all", "512 taps" */
@@ -459,7 +460,16 @@ static void draw_head(unsigned mode)                 /* mode: 0 play, 1 bypass, 
     char l[12] = "LOADING 00";
     const gp5_font_t *f = &gp5_font_sans_12;
     bh = HEAD_H; fill(BG);
-    if (mode == 0 || mode == 4 || mode == 6) {
+    if (mode == 4 && editing) {
+        const char *back = "< BACK";
+        int width = gp5_text_width(f, back) + 6, x = W - MARGIN - width;
+        text(MARGIN, 12, f, "TONE", YELLOW);
+        if (edit_row == 0u) {
+            box(x + 1, 0, width - 2, 1, YELLOW); box(x + 1, HEAD_H - 2, width - 2, 1, YELLOW);
+            box(x, 1, 1, HEAD_H - 3, YELLOW); box(x + width - 1, 1, 1, HEAD_H - 3, YELLOW);
+        }
+        text(x + 3, 12, f, back, edit_row == 0u ? YELLOW : DIM);
+    } else if (mode == 0 || mode == 4 || mode == 6) {
         draw_tabs();
     } else if (mode == 5) {                          /* "P3 ON", "none on" */
         text(MARGIN, 12, f, note, YELLOW);
@@ -606,40 +616,180 @@ static int bank_row(void)                            /* the next row of the fram
     return ++bf.next < 4u;
 }
 
-/* the TONE page: INPUT, BASS, MID, TREBLE, OUTPUT, GATE of the preset playing, a row each (16 px), drawn one at a time */
 #define TROW_H 16
 static void tone_text(char *b, unsigned k, unsigned v)   /* "OFF", "-55 dB", "+3 dB", "0 dB" */
 {
-    if (k >= 4u) { half_db(b, (int)v - (int)(k == 4u ? LV_OUT0 : LV_IN0)); return; }
+    if (k >= 4u) {
+        half_db(b, (int)v - (int)(k == 4u ? LV_OUT0 : LV_IN0));
+        for (unsigned i = 0; b[i]; i++) if (b[i] == ' ') { b[i] = 'd'; b[i + 1] = 'B'; b[i + 2] = 0; break; }
+        return;
+    }
     int d = k == 0 ? -(91 - (int)v) : (int)v - (int)NAM_EQ_FLAT, a = d < 0 ? -d : d, n = 0;
     if (k == 0 && v == 0) { b[0] = 'O'; b[1] = 'F'; b[2] = 'F'; b[3] = 0; return; }
     if (d) b[n++] = d < 0 ? '-' : '+';
     if (a >= 10) b[n++] = (char)('0' + a / 10);
     b[n++] = (char)('0' + a % 10); b[n++] = ' '; b[n++] = 'd'; b[n++] = 'B'; b[n] = 0;
 }
-static unsigned tone_top(void) { return edit_row < 4u ? 0u : edit_row - 3u; }   /* the first row shown (4 fit) */
-static void draw_tone_row(unsigned row, const uint8_t v[TN])
+static unsigned tone_top(void) { return editing && edit_row > 3u ? edit_row - 3u : 0u; }
+static void tone_round_box(int x, int y, int w, int h, rgb_t color)
+{
+    box(x + 2, y, w - 4, h, color);
+    box(x + 1, y + 1, w - 2, h - 2, color);
+    box(x, y + 2, w, h - 4, color);
+}
+static void tone_blend(int x, int y, rgb_t color, unsigned alpha)
+{
+    uint16_t pixel;
+    unsigned red, green, blue;
+    if (x < 0 || x >= W || y < 0 || y >= (int)bh || !alpha) return;
+    if (alpha >= 255u) { band[y * W + x] = gp5_color(rgb(color)); return; }
+    pixel = band[y * W + x];
+#ifdef UI_PANEL
+    pixel = (uint16_t)((pixel >> 8) | (pixel << 8));
+    blue = (pixel >> 11) & 31u; green = (pixel >> 5) & 63u; red = pixel & 31u;
+#else
+    red = (pixel >> 11) & 31u; green = (pixel >> 5) & 63u; blue = pixel & 31u;
+#endif
+    red = (red << 3) | (red >> 2); green = (green << 2) | (green >> 4); blue = (blue << 3) | (blue >> 2);
+    color.r = (uint8_t)((red * (255u - alpha) + color.r * alpha) / 255u);
+    color.g = (uint8_t)((green * (255u - alpha) + color.g * alpha) / 255u);
+    color.b = (uint8_t)((blue * (255u - alpha) + color.b * alpha) / 255u);
+    band[y * W + x] = gp5_color(rgb(color));
+}
+static void tone_knob(int x, int y, int value, int min, int max, int neutral)
+{
+    static const int8_t dx[25] = { -8, -10, -11, -12, -12, -12, -11, -10, -8, -7, -5, -2, 0,
+                                    2, 5, 7, 8, 10, 11, 12, 12, 12, 11, 10, 8 };
+    static const int8_t dy[25] = { 8, 7, 5, 2, 0, -2, -5, -7, -8, -10, -11, -12, -12,
+                                   -12, -11, -10, -8, -7, -5, -2, 0, 2, 5, 7, 8 };
+    int position = value <= neutral ? (value - min) * 12 / (neutral - min)
+                                    : 12 + (value - neutral) * 12 / (max - neutral);
+    rgb_t progress = value > neutral ? GREEN : RED;
+    for (int row = -16; row <= 16; row++) {
+        int pixel_y = 16 + row - y;
+        if (pixel_y < 0 || pixel_y >= (int)bh) continue;
+        for (int col = -16; col <= 16; col++) {
+            unsigned lit = 0, unlit = 0, glow = 0;
+            int distance = col * col + row * row;
+            if (x + col < 0 || x + col >= W || distance <= 121 || distance >= 289) continue;
+            for (int sub_y = -1; sub_y <= 1; sub_y += 2)
+                for (int sub_x = -1; sub_x <= 1; sub_x += 2) {
+                    int sample_x = col * 4 + sub_x, sample_y = row * 4 + sub_y;
+                    int radius = sample_x * sample_x + sample_y * sample_y;
+                    int cross, filled;
+                    if (radius < 2116 || radius > 4356 ||
+                        (sample_y > 0 && sample_x < sample_y && sample_x > -sample_y)) continue;
+                    cross = dx[position] * sample_y - dy[position] * sample_x;
+                    filled = position < 12 ? sample_x <= 0 && cross >= 0
+                                           : position > 12 && sample_x >= 0 && cross <= 0;
+                    if (radius >= 2500 && radius <= 3844) { if (filled) lit++; else unlit++; }
+                    else if (filled && radius >= 2116 && radius <= 4356) glow++;
+                }
+            if (glow) tone_blend(x + col, pixel_y, progress, glow * 12u);
+            if (unlit) tone_blend(x + col, pixel_y, DIM, unlit * 255u / (4u - lit));
+            if (lit) tone_blend(x + col, pixel_y, progress, lit * 255u / 4u);
+        }
+    }
+    for (int row = -10; row <= 10; row++) {
+        int pixel_y = 18 + row - y;
+        if (pixel_y < 0 || pixel_y >= (int)bh) continue;
+        for (int col = -10; col <= 10; col++) {
+            int coverage = 110 - col * col - row * row;
+            if (coverage > 0) tone_blend(x + col + 1, pixel_y, BLACK, (unsigned)(coverage < 20 ? coverage * 8 : 160));
+        }
+    }
+    for (int row = -10; row <= 10; row++) {
+        int pixel_y = 16 + row - y;
+        if (pixel_y < 0 || pixel_y >= (int)bh) continue;
+        for (int col = -10; col <= 10; col++) {
+            int coverage = 110 - col * col - row * row;
+            unsigned shade = (unsigned)(250 - (row + 10) * 2 - (col + 10) / 2);
+            rgb_t face = { (uint8_t)shade, (uint8_t)shade, (uint8_t)shade };
+            if (coverage > 0) tone_blend(x + col, pixel_y, face, (unsigned)(coverage < 20 ? coverage * 255 / 20 : 255));
+        }
+    }
+    {
+        int tip_x = dx[position] * 8 / 3, tip_y = dy[position] * 8 / 3;
+        int length = tip_x * tip_x + tip_y * tip_y;
+        int left = (tip_x < 0 ? tip_x / 4 : 0) - 1, right = (tip_x > 0 ? tip_x / 4 : 0) + 1;
+        int top = (tip_y < 0 ? tip_y / 4 : 0) - 1, bottom = (tip_y > 0 ? tip_y / 4 : 0) + 1;
+        for (int row = top; row <= bottom; row++) {
+            int pixel_y = 16 + row - y;
+            if (pixel_y < 0 || pixel_y >= (int)bh) continue;
+            for (int col = left; col <= right; col++) {
+                unsigned coverage = 0;
+                for (int sub_y = -1; sub_y <= 1; sub_y += 2)
+                    for (int sub_x = -1; sub_x <= 1; sub_x += 2) {
+                        int sample_x = col * 4 + sub_x, sample_y = row * 4 + sub_y;
+                        int dot = sample_x * tip_x + sample_y * tip_y;
+                        int cross = sample_x * tip_y - sample_y * tip_x;
+                        if (dot < 0) coverage += sample_x * sample_x + sample_y * sample_y <= 9;
+                        else if (dot > length) {
+                            int end_x = sample_x - tip_x, end_y = sample_y - tip_y;
+                            coverage += end_x * end_x + end_y * end_y <= 9;
+                        } else coverage += cross * cross <= 9 * length;
+                    }
+                if (coverage) tone_blend(x + col, pixel_y, BLACK, coverage * 255u / 4u);
+            }
+        }
+    }
+}
+static void draw_tone_row(unsigned strip, const uint8_t v[TN])
 {
     static const char *const lab[TN] = { "GATE", "BASS", "MID", "TREBLE", "OUTPUT", "INPUT" };
-    unsigned k = row ? trow[row - 1u] : 0u;
-    char val[12], show[16];
     const gp5_font_t *f = &gp5_font_sans_12;
-    int sel = editing && row == edit_row, adj = sel && adjusting, i = 0, j = 0;
-    rgb_t fg = sel && !adj ? ONYEL : adj ? YELLOW : DIM, fv = sel && !adj ? ONYEL : adj ? YELLOW : INK;
-    bh = TROW_H; fill(sel && !adj ? YELLOW : BG);
-    if (adj) { box(0, 0, 3, TROW_H, YELLOW); }
-    if (!row) {
-        text(MARGIN + 2, 12, f, "< BACK", fg);
-    } else {
-        tone_text(val, k, v[k]);
-        if (adj) show[i++] = '<', show[i++] = ' ';
-        while (val[j]) show[i++] = val[j++];
-        if (adj) show[i++] = ' ', show[i++] = '>';
-        show[i] = 0;
-        text(MARGIN, 12, f, lab[k], fg);
-        text(W - MARGIN - gp5_text_width(f, show), 12, f, show, fv);
+    int y = (int)strip * TROW_H;
+    bh = TROW_H; fill(BG);
+    for (unsigned col = 0; col < 4u && tone_top() + col < TN; col++) {
+        unsigned row = tone_top() + col + 1u;
+        int x = 23 + (int)col * 46 + (row == TN ? 4 : 0), sel = editing && row == edit_row;
+        int label_w = row == TN ? 50 : 46, label_x = x - label_w / 2;
+        const char *label;
+        {
+            unsigned k = trow[row - 1u];
+            int min = gp5_param_table[tid[k]].min, max = gp5_param_table[tid[k]].max;
+            int neutral = gp5_param_table[tid[k]].def;
+            char val[12];
+            label = lab[k];
+            tone_text(val, k, v[k]);
+            text(x - gp5_text_width(f, val) / 2, 45 - y, f, val, INK);
+            if (strip < 2u && k != 0u) {
+                tone_knob(x, y - 1, v[k], min, max, neutral);
+            } else if (strip < 2u) {
+                int pos = 30 - ((int)v[k] - min) * 28 / (max - min);
+                int def = 30 - (neutral - min) * 28 / (max - min);
+                int start = pos < def ? pos : def, end = pos > def ? pos : def;
+                int bipolar = min < neutral && neutral < max;
+                rgb_t progress = bipolar ? ((int)v[k] > neutral ? GREEN : RED) : YELLOW;
+                box(x - 2, 1 - y, 5, 30, DIM); box(x - 3, 2 - y, 7, 28, DIM);
+                tone_blend(x - 3, 1 - y, DIM, 80); tone_blend(x + 3, 1 - y, DIM, 80);
+                tone_blend(x - 3, 30 - y, DIM, 80); tone_blend(x + 3, 30 - y, DIM, 80);
+                if (!bipolar || (int)v[k] != neutral) {
+                    for (int level = start; level <= end; level++) {
+                        tone_blend(x - 4, level - y, progress, 60); tone_blend(x + 4, level - y, progress, 60);
+                    }
+                    box(x - 3, start - y, 7, end - start + (end < 30), progress);
+                    if (end == 30) {
+                        box(x - 2, 30 - y, 5, 1, progress);
+                        tone_blend(x - 3, 30 - y, progress, 80); tone_blend(x + 3, 30 - y, progress, 80);
+                    }
+                }
+                box(x - 3, pos - y, 9, 4, TRACK); box(x - 4, pos + 1 - y, 11, 2, TRACK);
+                box(x - 4, pos - 2 - y, 9, 4, sel && adjusting ? YELLOW : INK);
+                box(x - 5, pos - 1 - y, 11, 2, sel && adjusting ? YELLOW : INK);
+                box(x - 3, pos - 2 - y, 7, 1, sel && adjusting ? YELLOW : WHITE);
+                box(x - 3, pos + 1 - y, 7, 1, sel && adjusting ? ONYEL : DIM);
+            }
+        }
+        if (sel && !adjusting) {
+            box(label_x + 1, -y, label_w - 2, 1, YELLOW); box(label_x + 1, 63 - y, label_w - 2, 1, YELLOW);
+            box(label_x, 1 - y, 1, 62, YELLOW); box(label_x + label_w - 1, 1 - y, 1, 62, YELLOW);
+        }
+        if (sel && adjusting) tone_round_box(label_x, 50 - y, label_w, 14, YELLOW);
+        text(x - gp5_text_width(f, label) / 2, 61 - y, f, label, sel && adjusting ? ONYEL : DIM);
     }
-    gp5_blit(0, HEAD_H + (int)(row - tone_top()) * TROW_H, W, TROW_H, band);
+    if (tone_top()) box(0, 30 - y, 2, 5, DIM);
+    gp5_blit(0, HEAD_H + (int)strip * TROW_H, W, TROW_H, band);
 }
 
 int fw_draw(int force)
@@ -670,7 +820,7 @@ int fw_draw(int force)
         bf.next = 4u;                                /* (and a bank frame) */
         return 1;
     }
-    if (mode == 4) {                                 /* the TONE page: a changed row redrawn per pass */
+    if (mode == 4) {
         static unsigned sh_adj = 99, next;
         uint8_t v[TN]; uint32_t key;
         tone_get(v);
@@ -678,14 +828,11 @@ int fw_draw(int force)
         for (k = 0; k < TN; k++) key = (key ^ v[k]) * 16777619u;
         key ^= tone_top() << 28;
         if (key != sh_tone || adjusting != sh_adj || edit_row != sh_cursor) {
-            if (adjusting != sh_adj) {
-                sh_adj = adjusting; draw_head(4);
-                if (sh_cursor != 99u) { draw_tone_row(edit_row, v); sh_tone = key; sh_cursor = edit_row; return 0; }
-                sh_tone = 0xFFFFFFFFu; next = 0; return 0;
-            }
-            sh_tone = key; sh_cursor = edit_row; next = 0;
+            int redraw_head = sh_cursor != 99u && ((sh_cursor == 0u) != (edit_row == 0u));
+            sh_adj = adjusting; sh_tone = key; sh_cursor = edit_row; next = 0;
+            if (redraw_head) { draw_head(4); return 0; }
         }
-        for (k = next; k < 4; k++) { draw_tone_row(tone_top() + k, v); next = k + 1; return 0; }
+        for (k = next; k < 4; k++) { draw_tone_row(k, v); next = k + 1; return 0; }
         return 0;
     }
     if (mode == 3 || mode == 6) {
