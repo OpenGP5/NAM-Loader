@@ -48,12 +48,12 @@ Updating from an earlier version keeps captures, IRs and presets. Settings store
 The screen has four tabs: **PRESET**, **NAM**, **IR** and **TONE**.
 
 - The active tab has a yellow background, and its page is shown below.
-- Yellow text on another tab means that the preset is on, a capture or an IR is selected, or the tone settings are not
-  neutral.
+- The PRESET page shows the preset's name, and the capture and the IR below it. The text is grey when the preset is off.
+- The TONE page shows each setting as a knob or a fader.
 
 | Control | Function |
 |---|---|
-| **Turn PARA** | On the tabs: select a tab. In a list or in TONE: select a row. While a setting is being adjusted: change its value |
+| **Turn PARA** | On the tabs: select a tab. In a list: select a row. In TONE: select a setting. While a setting is being adjusted: change its value |
 | **Push PARA** | On PRESET, NAM or IR: open the list. In a list: choose the item and return to the tabs. On TONE: open the settings, then push a setting to adjust it. BACK returns to the tabs |
 | **Hold PARA** | In the preset list: turn the highlighted preset on or off |
 | **Foot switch** | Tap: play the next preset that is on |

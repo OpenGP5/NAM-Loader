@@ -21,7 +21,7 @@
  *           PRESETS, BYPASS or save status
  *   name    the capture's name (NAM), the IR's (CAB) or the preset's (PRESET: its own, else "Preset n"), large; a
  *           name wider than the screen slides to its end and back
- *   footer  the input meter (the volume knob shows its own level); while switching, a progress bar */
+ *   footer  the page's status; while switching, a progress bar. The PRESET page uses it for the capture and IR */
 #include "gp5_firmware.h"
 #include "gp5_params.h"
 #include "gp5_fmt.h"
@@ -29,6 +29,7 @@
 #include "fonts/sans_12.h"
 #include "fonts/sans_16.h"
 #include "fonts/sans_32.h"
+#include "sans_36.h"                                /* the PRESET page's name (make_font.py, 36 px) */
 #include "nam.h"
 
 /* the platform's (gp5_params.c, not in its headers): a preset's record id; a preset record rewritten here */
@@ -54,7 +55,7 @@ int gp5_params_store_changed(uint32_t id);
 typedef struct { uint8_t r, g, b; } rgb_t;
 static const rgb_t BG = { 12, 11, 8 }, YELLOW = { 255, 199, 44 }, WHITE = { 255, 255, 255 }, BLACK = { 0, 0, 0 }, INK = { 244, 242, 236 }, DIM = { 144, 142, 134 },
                    GHOST = { 78, 76, 72 }, TRACK = { 40, 38, 34 }, ONYEL = { 28, 22, 4 },
-                   GREEN = { 40, 245, 100 }, RED = { 255, 50, 45 };
+                   GREEN = { 132, 236, 137 }, RED = { 244, 112, 96 };   /* yellow's chroma (OKLCH 0.165) */
 static uint32_t rgb(rgb_t c) { return ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | c.b; }
 
 /* ---- controls ---- */
@@ -419,19 +420,6 @@ static int text(int x, int baseline, const gp5_font_t *f, const char *s, rgb_t c
     return gp5_draw_text(band, W, bh, x, baseline - (int)f->base, f, s, rgb(c));
 }
 static void num2(char *p, int v) { p[0] = (char)('0' + v / 10 % 10); p[1] = (char)('0' + v % 10); }
-static int tone_has_status(void)
-{
-    return gp5_param(GP5_P_GATE) != 0 || gp5_param(GP5_P_BASS) != NAM_EQ_FLAT ||
-           gp5_param(GP5_P_MID) != NAM_EQ_FLAT || gp5_param(GP5_P_TREBLE) != NAM_EQ_FLAT ||
-           gp5_param(GP5_P_OUTPUT) != LV_OUT0 || gp5_param(GP5_P_INPUT) != LV_IN0;
-}
-static int tab_has_status(unsigned tab)
-{
-    if (tab == 0u) return pin[(unsigned)pcur()].on != 0u;
-    if (tab == 1u) return nam_current() >= 0;
-    if (tab == 2u) return nam_ir_current() >= 0;
-    return tone_has_status();
-}
 
 static void draw_tabs(void)
 {
@@ -444,7 +432,7 @@ static void draw_tabs(void)
     int x = outer;
     for (unsigned i = 0; i < 4u; i++) {
         int active = i == active_tab;
-        rgb_t color = active ? ONYEL : tab_has_status(i) ? YELLOW : DIM;
+        rgb_t color = active ? ONYEL : DIM;
         if (active) {
             box(x, 0, widths[i], HEAD_H - 1, YELLOW);
             box(x, HEAD_H - 2, 1, 1, BG);
@@ -461,14 +449,7 @@ static void draw_head(unsigned mode)                 /* mode: 0 play, 1 bypass, 
     const gp5_font_t *f = &gp5_font_sans_12;
     bh = HEAD_H; fill(BG);
     if (mode == 4 && editing) {
-        const char *back = "< BACK";
-        int width = gp5_text_width(f, back) + 6, x = W - MARGIN - width;
         text(MARGIN, 12, f, "TONE", YELLOW);
-        if (edit_row == 0u) {
-            box(x + 1, 0, width - 2, 1, YELLOW); box(x + 1, HEAD_H - 2, width - 2, 1, YELLOW);
-            box(x, 1, 1, HEAD_H - 3, YELLOW); box(x + width - 1, 1, 1, HEAD_H - 3, YELLOW);
-        }
-        text(x + 3, 12, f, back, edit_row == 0u ? YELLOW : DIM);
     } else if (mode == 0 || mode == 4 || mode == 6) {
         draw_tabs();
     } else if (mode == 5) {                          /* "P3 ON", "none on" */
@@ -489,24 +470,37 @@ static void draw_head(unsigned mode)                 /* mode: 0 play, 1 bypass, 
  * A frame (name, offset, colour) is finished before the next one starts, so a strip never shows another offset. */
 #define NAME_STRIPS 4u
 #define STRIP_ROWS (NAME_H / NAME_STRIPS)
-static struct { const char *s; int off; rgb_t c; unsigned next; } nf = { 0, 0, { 0, 0, 0 }, NAME_STRIPS };
-static void name_frame(const char *s, int off, rgb_t c) { nf.s = s; nf.off = off; nf.c = c; nf.next = 0; }
+/* The PRESET page uses the whole area below the header (64 rows, 4 strips of 16): the name in 36 px, the capture and
+ * the IR in 12 px. Baselines from the top of the area; gaps of 6, 5, 5 and 6 px from the tab box to the bottom. */
+#define P_ROWS 16
+#define P_NAME_BASE 29
+#define P_CAPT_BASE 44
+#define P_IR_BASE 58
+static struct { const char *s, *capt, *ir; int off; rgb_t c, sc, ic; unsigned next; } nf = { 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, NAME_STRIPS };
+static void name_frame(const char *s, int off, rgb_t c) { nf.s = s; nf.capt = nf.ir = 0; nf.off = off; nf.c = c; nf.next = 0; }
+static const gp5_font_t *name_font(void) { return page == 2u ? &gp5_font_sans_36 : &gp5_font_sans_32; }
 static int name_strip(void)                          /* the next strip of the frame; 1 while more are left */
 {
     unsigned k = nf.next;
     if (k >= NAME_STRIPS) return 0;
-    bh = STRIP_ROWS; fill(BG);
-    gp5_draw_text(band, W, STRIP_ROWS, MARGIN - nf.off, 34 - (int)gp5_font_sans_32.base - (int)(k * STRIP_ROWS),
-                  &gp5_font_sans_32, nf.s, rgb(nf.c));
-    box(0, 0, MARGIN, STRIP_ROWS, BG); box(W - MARGIN, 0, MARGIN, STRIP_ROWS, BG);   /* framed by the margins */
-    gp5_blit(0, NAME_Y + k * STRIP_ROWS, W, STRIP_ROWS, band);
+    const gp5_font_t *f = nf.capt ? &gp5_font_sans_36 : &gp5_font_sans_32;
+    unsigned rows = nf.capt ? P_ROWS : STRIP_ROWS;
+    int top = (int)(k * rows);
+    bh = rows; fill(BG);
+    gp5_draw_text(band, W, rows, MARGIN - nf.off, (nf.capt ? P_NAME_BASE : 34) - (int)f->base - top, f, nf.s, rgb(nf.c));
+    if (nf.capt) {
+        gp5_draw_text(band, W, rows, MARGIN, P_CAPT_BASE - (int)gp5_font_sans_12.base - top, &gp5_font_sans_12, nf.capt, rgb(nf.sc));
+        gp5_draw_text(band, W, rows, MARGIN, P_IR_BASE - (int)gp5_font_sans_12.base - top, &gp5_font_sans_12, nf.ir, rgb(nf.ic));
+    }
+    box(0, 0, MARGIN, rows, BG); box(W - MARGIN, 0, MARGIN, rows, BG);   /* framed by the margins */
+    gp5_blit(0, NAME_Y + top, W, rows, band);
     return ++nf.next < NAME_STRIPS;
 }
 
 /* where a scrolling name is: pause, slide (eased), pause, slide back; 0 when it fits */
 static int scroll_off(const char *s, unsigned t)
 {
-    int d = gp5_text_width(&gp5_font_sans_32, s) - (W - 2 * MARGIN);
+    int d = gp5_text_width(name_font(), s) - (W - 2 * MARGIN);
     unsigned mv, per, p, x;
     if (d <= 0) return 0;
     mv = (unsigned)d * SCROLL_TICKS_PER_PX; per = 2u * (PAUSE_TICKS + mv); p = t % per;
@@ -520,18 +514,10 @@ static int scroll_off(const char *s, unsigned t)
     }
 }
 
-/* the input meter (-48 .. 0 dBFS) across the screen, or a progress bar while switching. (Until 1.6 the volume was
- * shown too: the knob shows its own position.) */
-static unsigned meter;                               /* 0..128, falls slowly */
 static void draw_page_status(void)
 {
     char status[12];
-    if (page == 2u) {
-        unsigned preset = (unsigned)pcur();
-        status[0] = 'P'; status[1] = (char)('1' + preset); status[2] = ' ';
-        if (pin[preset].on) { status[3] = 'O'; status[4] = 'N'; status[5] = 0; }
-        else { status[3] = 'O'; status[4] = 'F'; status[5] = 'F'; status[6] = 0; }
-    } else {
+    {
         int selected = page ? nam_ir_current() : nam_current();
         if (selected < 0) {
             status[0] = 'N'; status[1] = 'O'; status[2] = 'N'; status[3] = 'E'; status[4] = 0;
@@ -544,20 +530,13 @@ static void draw_page_status(void)
 }
 static void draw_foot(unsigned mode)
 {
-    unsigned w, y = FOOT_H - 4u, p = nam_take_peak(), l16 = 0, m;
+    unsigned w, y = FOOT_H - 4u;
+    if (page == 2u) return;                          /* the PRESET page's name frame covers the footer */
     bh = FOOT_H; fill(BG);
     draw_page_status();
-    if (p) { unsigned b = 31u - (unsigned)__builtin_clz(p); l16 = b * 16u + (b >= 4 ? (p >> (b - 4)) & 15u : 0u); }
-    m = l16 > 23u * 16u ? l16 - 23u * 16u : 0u;       /* log2 above 2^23 (-48 dB) in 1/16 */
-    if (m > 128u) m = 128u;
-    meter = m >= meter ? m : (meter > 3u ? meter - 3u : 0u);
-    if (mode == 2) {
+    if (mode == 2) {                                 /* a capture loading: its progress */
         w = (W - 2u * MARGIN) * nam_progress() / 255u;
         box(MARGIN, (int)y, W - 2 * MARGIN, 4, TRACK); box(MARGIN, (int)y, (int)w, 4, YELLOW);
-    } else {
-        w = W - 2u * MARGIN;
-        box(MARGIN, (int)y, (int)w, 4, TRACK);
-        box(MARGIN, (int)y, (int)(w * meter / 128u), 4, mode == 1 ? GHOST : YELLOW);
     }
     gp5_blit(0, FOOT_Y, W, FOOT_H, band);
 }
@@ -630,7 +609,10 @@ static void tone_text(char *b, unsigned k, unsigned v)   /* "OFF", "-55 dB", "+3
     if (a >= 10) b[n++] = (char)('0' + a / 10);
     b[n++] = (char)('0' + a % 10); b[n++] = ' '; b[n++] = 'd'; b[n++] = 'B'; b[n] = 0;
 }
-static unsigned tone_top(void) { return editing && edit_row > 3u ? edit_row - 3u : 0u; }
+static unsigned tone_top(void)                       /* the first item shown: 0 BACK (editing only), 1..TN settings */
+{
+    return !editing ? 1u : edit_row > 2u ? edit_row - 2u : 0u;
+}
 static void tone_round_box(int x, int y, int w, int h, rgb_t color)
 {
     box(x + 2, y, w - 4, h, color);
@@ -662,8 +644,11 @@ static void tone_knob(int x, int y, int value, int min, int max, int neutral)
                                     2, 5, 7, 8, 10, 11, 12, 12, 12, 11, 10, 8 };
     static const int8_t dy[25] = { 8, 7, 5, 2, 0, -2, -5, -7, -8, -10, -11, -12, -12,
                                    -12, -11, -10, -8, -7, -5, -2, 0, 2, 5, 7, 8 };
-    int position = value <= neutral ? (value - min) * 12 / (neutral - min)
-                                    : 12 + (value - neutral) * 12 / (max - neutral);
+    int p16 = value <= neutral ? (value - min) * 192 / (neutral - min)
+                               : 192 + (value - neutral) * 192 / (max - neutral);
+    int p = p16 >> 4, frac = p < 24 ? p16 & 15 : 0;
+    int tx = dx[p] * 16 + (p < 24 ? (dx[p + 1] - dx[p]) * frac : 0);   /* the pointer's direction, 1/16 table units */
+    int ty = dy[p] * 16 + (p < 24 ? (dy[p + 1] - dy[p]) * frac : 0);
     rgb_t progress = value > neutral ? GREEN : RED;
     for (int row = -16; row <= 16; row++) {
         int pixel_y = 16 + row - y;
@@ -679,9 +664,9 @@ static void tone_knob(int x, int y, int value, int min, int max, int neutral)
                     int cross, filled;
                     if (radius < 2116 || radius > 4356 ||
                         (sample_y > 0 && sample_x < sample_y && sample_x > -sample_y)) continue;
-                    cross = dx[position] * sample_y - dy[position] * sample_x;
-                    filled = position < 12 ? sample_x <= 0 && cross >= 0
-                                           : position > 12 && sample_x >= 0 && cross <= 0;
+                    cross = tx * sample_y - ty * sample_x;
+                    filled = p16 < 192 ? sample_x <= 0 && cross >= 0
+                                       : p16 > 192 && sample_x >= 0 && cross <= 0;
                     if (radius >= 2500 && radius <= 3844) { if (filled) lit++; else unlit++; }
                     else if (filled && radius >= 2116 && radius <= 4356) glow++;
                 }
@@ -708,44 +693,78 @@ static void tone_knob(int x, int y, int value, int min, int max, int neutral)
             if (coverage > 0) tone_blend(x + col, pixel_y, face, (unsigned)(coverage < 20 ? coverage * 255 / 20 : 255));
         }
     }
-    {
-        int tip_x = dx[position] * 8 / 3, tip_y = dy[position] * 8 / 3;
+    {                                                /* the pointer: 8 px long, 1.5 px wide, 16 samples a pixel */
+        int tip_x = tx / 3, tip_y = ty / 3;          /* 1/8 px */
         int length = tip_x * tip_x + tip_y * tip_y;
-        int left = (tip_x < 0 ? tip_x / 4 : 0) - 1, right = (tip_x > 0 ? tip_x / 4 : 0) + 1;
-        int top = (tip_y < 0 ? tip_y / 4 : 0) - 1, bottom = (tip_y > 0 ? tip_y / 4 : 0) + 1;
-        for (int row = top; row <= bottom; row++) {
+        for (int row = -9; row <= 9; row++) {
             int pixel_y = 16 + row - y;
             if (pixel_y < 0 || pixel_y >= (int)bh) continue;
-            for (int col = left; col <= right; col++) {
+            for (int col = -9; col <= 9; col++) {
                 unsigned coverage = 0;
-                for (int sub_y = -1; sub_y <= 1; sub_y += 2)
-                    for (int sub_x = -1; sub_x <= 1; sub_x += 2) {
-                        int sample_x = col * 4 + sub_x, sample_y = row * 4 + sub_y;
+                for (int sub_y = -3; sub_y <= 3; sub_y += 2)
+                    for (int sub_x = -3; sub_x <= 3; sub_x += 2) {
+                        int sample_x = col * 8 + sub_x, sample_y = row * 8 + sub_y;
                         int dot = sample_x * tip_x + sample_y * tip_y;
                         int cross = sample_x * tip_y - sample_y * tip_x;
-                        if (dot < 0) coverage += sample_x * sample_x + sample_y * sample_y <= 9;
+                        if (dot < 0) coverage += sample_x * sample_x + sample_y * sample_y <= 36;
                         else if (dot > length) {
                             int end_x = sample_x - tip_x, end_y = sample_y - tip_y;
-                            coverage += end_x * end_x + end_y * end_y <= 9;
-                        } else coverage += cross * cross <= 9 * length;
+                            coverage += end_x * end_x + end_y * end_y <= 36;
+                        } else coverage += cross * cross <= 36 * length;
                     }
-                if (coverage) tone_blend(x + col, pixel_y, BLACK, coverage * 255u / 4u);
+                if (coverage) tone_blend(x + col, pixel_y, BLACK, coverage * 255u / 16u);
             }
         }
     }
 }
+#define BACK_N 26
+static const uint8_t back_icon[BACK_N * BACK_N] = {   /* IconPark Solid "back" by ByteDance, Apache-2.0 */
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 34, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 91, 252, 233, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 78, 251, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 78, 249, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 68, 249, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 66, 245, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 60, 245, 255, 255, 255, 255, 255, 255, 179, 141, 81, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 55, 240, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 243, 151, 31, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 53, 240, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 245, 109, 1, 0, 0, 0, 0, 0, 0,
+    0, 47, 234, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 172, 9, 0, 0, 0, 0, 0,
+    0, 221, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 180, 5, 0, 0, 0, 0,
+    0, 154, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 146, 0, 0, 0, 0,
+    0, 6, 180, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 254, 79, 0, 0, 0,
+    0, 0, 10, 194, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 229, 9, 0, 0,
+    0, 0, 0, 15, 207, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 111, 0, 0,
+    0, 0, 0, 0, 22, 219, 255, 255, 255, 255, 255, 255, 98, 89, 104, 132, 183, 244, 255, 255, 255, 255, 255, 222, 2, 0,
+    0, 0, 0, 0, 0, 32, 227, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 16, 146, 254, 255, 255, 255, 255, 63, 0,
+    0, 0, 0, 0, 0, 0, 43, 235, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 76, 240, 255, 255, 255, 129, 0,
+    0, 0, 0, 0, 0, 0, 0, 55, 243, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 45, 234, 255, 255, 185, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 67, 249, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 51, 242, 255, 222, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 82, 252, 234, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 74, 252, 211, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 34, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 20, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+};
 static void draw_tone_row(unsigned strip, const uint8_t v[TN])
 {
-    static const char *const lab[TN] = { "GATE", "BASS", "MID", "TREBLE", "OUTPUT", "INPUT" };
+    static const char *const lab[TN] = { "GATE", "BASS", "MID", "TREBLE", "OUT", "INPUT" };
     const gp5_font_t *f = &gp5_font_sans_12;
     int y = (int)strip * TROW_H;
     bh = TROW_H; fill(BG);
-    for (unsigned col = 0; col < 4u && tone_top() + col < TN; col++) {
-        unsigned row = tone_top() + col + 1u;
-        int x = 23 + (int)col * 46 + (row == TN ? 4 : 0), sel = editing && row == edit_row;
-        int label_w = row == TN ? 50 : 46, label_x = x - label_w / 2;
+    for (unsigned col = 0; col < 4u && tone_top() + col <= TN; col++) {
+        unsigned row = tone_top() + col;
+        int x = 23 + (int)col * 46, sel = editing && row == edit_row;
+        int label_w = 46, label_x = x - label_w / 2;
         const char *label;
-        {
+        if (!row) {                                  /* BACK: the icon in place of a knob */
+            int ix = x - BACK_N / 2, iy = 19 - BACK_N / 2;   /* the arrow's mass sits high: lowered */
+            label = "BACK";
+            for (int j = 0; j < BACK_N; j++) {
+                if (iy + j - y < 0 || iy + j - y >= (int)bh) continue;
+                for (int i = 0; i < BACK_N; i++) tone_blend(ix + i, iy + j - y, sel ? YELLOW : INK, back_icon[j * BACK_N + i]);
+            }
+        } else {
             unsigned k = trow[row - 1u];
             int min = gp5_param_table[tid[k]].min, max = gp5_param_table[tid[k]].max;
             int neutral = gp5_param_table[tid[k]].def;
@@ -788,7 +807,7 @@ static void draw_tone_row(unsigned strip, const uint8_t v[TN])
         if (sel && adjusting) tone_round_box(label_x, 50 - y, label_w, 14, YELLOW);
         text(x - gp5_text_width(f, label) / 2, 61 - y, f, label, sel && adjusting ? ONYEL : DIM);
     }
-    if (tone_top()) box(0, 30 - y, 2, 5, DIM);
+    if (editing && tone_top()) box(0, 30 - y, 2, 5, DIM);
     gp5_blit(0, HEAD_H + (int)strip * TROW_H, W, TROW_H, band);
 }
 
@@ -809,7 +828,7 @@ int fw_draw(int force)
                   : nav_focus && (active_tab == 1u || active_tab == 2u) ? 6u : 0u;
     unsigned cur = (unsigned)(nam_current() + 1) | (unsigned)(nam_ir_current() + 1) << 8 | page << 16 | blist << 18
                  | (unsigned)nam_cab_is_on() << 20 | (unsigned)(gp5_preset_current() + 1) << 21
-                 | active_tab << 25 | nav_focus << 27 | (unsigned)tone_has_status() << 28,
+                 | active_tab << 25 | nav_focus << 27,
              emp = (int)(ticks - show_empty_until) < 0;
     for (k = 0; k < NP; k++) on |= (unsigned)pin[k].on << k;   /* (and a note in the header) */
     if (force || mode != sh_mode || cur != sh_cur || on != sh_on) {
@@ -826,11 +845,9 @@ int fw_draw(int force)
         tone_get(v);
         key = 2166136261u;
         for (k = 0; k < TN; k++) key = (key ^ v[k]) * 16777619u;
-        key ^= tone_top() << 28;
+        key ^= tone_top() << 28 ^ editing << 27;
         if (key != sh_tone || adjusting != sh_adj || edit_row != sh_cursor) {
-            int redraw_head = sh_cursor != 99u && ((sh_cursor == 0u) != (edit_row == 0u));
             sh_adj = adjusting; sh_tone = key; sh_cursor = edit_row; next = 0;
-            if (redraw_head) { draw_head(4); return 0; }
         }
         for (k = next; k < 4; k++) { draw_tone_row(k, v); next = k + 1; return 0; }
         return 0;
@@ -844,9 +861,19 @@ int fw_draw(int force)
         const char *n = page == 2u ? preset_label((unsigned)pcur())
                       : page ? (nam_ir_current() >= 0 ? nam_ir_name(nam_ir_current()) : "no IR") : nam_current() >= 0 ? nam_name() : "no capture";
         int off = scroll_off(n, ticks - name_t0);
-        rgb_t c = mode == 1 || (page == 1u && (nam_ir_current() < 0 || !nam_cab_is_on())) || (page == 0u && nam_current() < 0) ? GHOST : INK;   /* not heard: grey */
+        rgb_t c = mode == 1 || (page == 2u && !pin[pcur()].on) || (page == 1u && (nam_ir_current() < 0 || !nam_cab_is_on())) || (page == 0u && nam_current() < 0) ? GHOST : INK;   /* not heard: grey */
         if (nf.next < NAME_STRIPS) return name_strip();   /* the frame on its way first (more to do: say so) */
-        if (off != sh_off) { name_frame(n, off, c); sh_off = off; return name_strip(); }
+        if (off != sh_off) {
+            name_frame(n, off, c); sh_off = off;
+            if (page == 2u) {                        /* off or bypassed: all grey */
+                int ir = nam_ir_current(), dim = mode == 1 || !pin[pcur()].on;
+                nf.capt = nam_current() >= 0 ? nam_name() : "no capture";
+                nf.ir = ir >= 0 ? nam_ir_name(ir) : "no IR";
+                nf.sc = dim || nam_current() < 0 ? GHOST : INK;
+                nf.ic = dim || ir < 0 || !nam_cab_is_on() ? GHOST : INK;
+            }
+            return name_strip();
+        }
     } else if (ticks - sh_foot >= 3u) {              /* ~30 times a second */
         draw_foot(mode); sh_foot = ticks;
     }
