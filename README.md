@@ -45,7 +45,7 @@ Updating from an earlier version keeps captures, IRs and presets. Settings store
 
 ## Controls
 
-The screen has four tabs: **PRESET**, **NAM**, **IR** and **TONE**.
+The screen has five tabs: **PRESET**, **FX**, **NAM**, **IR** and **TONE**.
 
 - The active tab has a yellow background, and its page is shown below.
 - The PRESET page shows the preset's name, and the capture and the IR below it. The text is grey when the preset is off.
@@ -53,8 +53,8 @@ The screen has four tabs: **PRESET**, **NAM**, **IR** and **TONE**.
 
 | Control | Function |
 |---|---|
-| **Turn PARA** | On the tabs: select a tab. In a list: select a row. In TONE: select a setting. While a setting is being adjusted: change its value |
-| **Push PARA** | On PRESET, NAM or IR: open the list. In a list: choose the item and return to the tabs. On TONE: open the settings, then push a setting to adjust it. BACK returns to the tabs |
+| **Turn PARA** | On the tabs: select a tab. In a list: select a row. In TONE or FX: select a setting. While a setting is being adjusted: change its value |
+| **Push PARA** | On PRESET, NAM or IR: open the list. In a list: choose the item and return to the tabs. On TONE or FX: open the settings, then push a setting to adjust it. BACK returns to the tabs |
 | **Hold PARA** | In the preset list: turn the highlighted preset on or off |
 | **Foot switch** | Tap: play the next preset that is on |
 | **Hold the foot switch** (0.5 s) | Bypass, with the tuner on the screen. Press the foot switch or PARA to end it |
@@ -72,6 +72,16 @@ The screen has four tabs: **PRESET**, **NAM**, **IR** and **TONE**.
 - A preset without a capture passes the guitar through its gate, IR, EQ and levels.
 - The active preset is restored at power-on.
 - Lists close after 5 seconds without input.
+
+### FX: compressor and overdrive
+
+Two effects before the capture, saved in each preset and off by default. They are not in the released 1.7.0.
+
+- **Compressor**, after the LA-2A: COMP (on or off), REDUCT (peak reduction), GAIN (0 to +24 dB), MODE (COMP or LIMIT).
+- **Overdrive**, after the TS9: TS9 (on or off), DRIVE, TONE, LEVEL.
+- The noise gate listens to the guitar before the effects. Bypass and the tuner don't use them.
+- If the processor runs out of time, the effects turn off and the header shows `FX OFF: CPU`. Changing one of their
+  settings or the capture turns them on again.
 
 ### Bypass and tuner
 
@@ -143,6 +153,7 @@ the cab IR.
 | `nds32/a2.c` | The control processor's layers, the output and the cab IR; the capture and IR banks, and switching between them |
 | `nds32/firmware.c` | The controls, the screen and the presets |
 | `dsp/firmware.h` | The DSP's layers, the bypass and the dry signal |
+| `dsp/fx.h` | The compressor and the overdrive before the model, in float |
 | `tone.h` | The noise gate and the 3-band EQ, in fixed point |
 | `cab/cabq.h` | The cab IR: a fixed-point partitioned FFT convolver |
 | `firmware.json`, `params.h` | The manifest and the parameters: cab IR, taps, gate, bass, mid, treble, the IR chosen, the capture playing, output and input level |

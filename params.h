@@ -10,7 +10,9 @@
  *   ON     the foot switch steps through the presets that are on (1.6); a preset saved before 1.6 counts as on
  *   BYPASS what is heard while bypassed (the tuner is shown): the guitar or nothing (1.5)
  *   BGATE..BINPUT  the bypass sound's own gate, EQ and levels (1.6; as GATE..INPUT, kept for the pedal, not a preset):
- *          the guitar while bypassed goes through them, with no capture and no IR */
+ *          the guitar while bypassed goes through them, with no capture and no IR
+ *   COMP..TLEVEL  the compressor and the overdrive before the model (dsp/fx.h), on the DSP; off by default, and in a
+ *          preset saved without them. Not heard in bypass */
 #define GP5_PARAMS(P, C)                                                                                         \
     C(CAB,    "Cab IR",    "Cab",  2, "Off|On", 1,          GP5_P_HIDDEN)                    /* the IR on / off */ \
     P(TAPS,   "IR length", "Cab",  0, 1024, 0, GP5_U_CUSTOM, GP5_P_HIDDEN)                    /* 0 = the whole file */ \
@@ -29,4 +31,12 @@
     P(BMID,   "Bypass mid",    "Bypass", 0, 24, 12, GP5_U_CUSTOM, GP5_P_SAVE)                                        \
     P(BTREBLE,"Bypass treble", "Bypass", 0, 24, 12, GP5_U_CUSTOM, GP5_P_SAVE)                                        \
     P(BOUTPUT,"Bypass output", "Bypass", 0, 48, 24, GP5_U_CUSTOM, GP5_P_SAVE)                                        \
-    P(BINPUT, "Bypass input",  "Bypass", 0, 36, 24, GP5_U_CUSTOM, GP5_P_SAVE)
+    P(BINPUT, "Bypass input",  "Bypass", 0, 36, 24, GP5_U_CUSTOM, GP5_P_SAVE)                                        \
+    C(COMP,   "Comp",      "Compressor", 2, "Off|On", 0,           GP5_P_DSP | GP5_P_PRESET)                         \
+    P(CREDUCT,"Comp reduction", "Compressor", 0, 100, 50, GP5_U_PERCENT, GP5_P_DSP | GP5_P_PRESET)                   \
+    P(CGAIN,  "Comp gain", "Compressor", 0, 24, 6, GP5_U_CUSTOM,   GP5_P_DSP | GP5_P_PRESET)    /* 0..+24 dB */      \
+    C(CMODE,  "Comp mode", "Compressor", 2, "Compress|Limit", 0,   GP5_P_DSP | GP5_P_PRESET)                         \
+    C(TS,     "TS9",       "TS9", 2, "Off|On", 0,                  GP5_P_DSP | GP5_P_PRESET)                         \
+    P(TDRIVE, "TS9 drive", "TS9", 0, 100, 20, GP5_U_PERCENT,       GP5_P_DSP | GP5_P_PRESET)                         \
+    P(TTONE,  "TS9 tone",  "TS9", 0, 100, 50, GP5_U_PERCENT,       GP5_P_DSP | GP5_P_PRESET)                         \
+    P(TLEVEL, "TS9 level", "TS9", 0, 100, 80, GP5_U_PERCENT,       GP5_P_DSP | GP5_P_PRESET)

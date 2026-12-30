@@ -29,6 +29,7 @@ void nam_tone(uint8_t gate, uint8_t bass, uint8_t mid, uint8_t treble);
  * its input level minus the preset's, in 0.5 dB steps */
 void nam_bypass_sound(int on);
 int nam_bypass_playing(void);
+int nam_fx_over(void);                 /* the effects before the model (dsp/fx.h) were switched off for lack of time */
 void nam_bypass_tone(uint8_t gate, uint8_t bass, uint8_t mid, uint8_t treble, uint8_t output, int input_steps);
 void nam_out_level(uint8_t v);         /* the output level after the EQ: 0..48 = -12..+12 dB in 0.5 dB steps (1.4), main loop */   /* the gate and EQ (../tone.h), main loop */
 #define NAM_GATE_MAX 61u                /* gate: 0 off, 1..61 = -90..-30 dBFS (tone.h) */

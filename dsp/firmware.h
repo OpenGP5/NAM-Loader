@@ -21,6 +21,7 @@
 #include "../pack24.h"
 #include "../kernel/a2r.c"
 #include "../kernel/a2r_blob.c"
+#include "fx.h"                           /* the compressor and the overdrive before the model */
 
 static a2r_state_t a2 GP5_LARGE;
 static a2r_capture_t cap GP5_LARGE;
@@ -33,6 +34,7 @@ static uint32_t dry_seen;                        /* the control processor's last
 static uint32_t cyc, worst, seq_bad, seq_last, slow, d_tagdup, d_tagold;
 static uint32_t ctl_cyc, ctl_worst;              /* the control processor's cycles (LW_CTLCYC), for 0x7F32 */
 static uint32_t cabw[5];                          /* the cab IR's cycles and state (LW_CAB), for 0x7F33 */
+static uint32_t fx_byp, fx_slow;                 /* the bypass sound is on (no effects); slow blocks with them on */
 static uint32_t d_notok, d_dup, d_skip, d_since, d_gi, d_gap[8];
 
 /* its parameters (../params.h) are the control processor's, but INPUT (1.4): the input level before the model, Q16
@@ -44,6 +46,7 @@ static void fw_param(uint32_t id, int32_t value)
         float db = ((float)value - 24.0f) * 0.5f;
         in_q16 = (int32_t)(65536.0f * expf(db * 0.115129255f) + 0.5f);
     }
+    if (id >= GP5_P_COMP && id <= GP5_P_TLEVEL) { fx_param(id, value); fx_slow = 0; }
 }
 
 static void fw_init(void)
@@ -53,6 +56,7 @@ static void fw_init(void)
     d_notok = d_dup = d_skip = d_since = d_gi = 0;
     g_prev = 0; bind_err = 0; dry_seen = 0; have_crc = rx_crc = rx_next = rx_total = rx_pieces = rx_bad = 0;
     ctl_cyc = ctl_worst = 0;
+    fx_byp = fx_slow = 0; fx_init();
 }
 
 /* a piece of the capture file from the control processor; when the last one is in: check it, bind the layers */
@@ -69,7 +73,7 @@ static void take_piece(const int32_t *li)
     if (a2r_capture_parse(&cap, cfile, rx_total * 4u) || cap.crc != crc) { rx_bad++; return; }
     bind_err = (uint32_t)-a2r_bind_range(&a2, &cap.m, 0, A2_SPLIT, a2_mem, sizeof a2_mem);
     have_crc = bind_err ? 0 : crc;
-    slow = 0; worst = 0; ctl_worst = 0;
+    slow = 0; worst = 0; ctl_worst = 0; fx.over = 0; fx_slow = 0;
 }
 
 /* Nothing is ready at the start of a block: everything for the control processor comes out of fw_process(). */
@@ -82,7 +86,7 @@ static void fw_process(const int32_t *in, int32_t *out_left, int32_t *out_right)
     int ok = (uint32_t)li[0] == MAGIC_N;
     if ((uint32_t)li[0] == MAGIC_W) take_piece(li);
     uint32_t flags = ok ? (uint32_t)li[LW_FLAGS] : 0, i, t0 = GP5_CYCLE_COUNT();
-    int have = 0;
+    int have = 0, fx_on = 0;
     {
         int bad = !ok;
         if (!ok) d_notok++;
@@ -106,6 +110,7 @@ static void fw_process(const int32_t *in, int32_t *out_left, int32_t *out_right)
         else have = 1;
         tag_last = tag;
     }
+    if (ok) fx_byp = (flags >> 3) & 1u;          /* (no answer from it on this block: as before) */
     /* this block's input through layers 0..A2_SPLIT-1, for the control processor, packed (pack24.h) */
     {
         static int32_t xs[GP5_BLOCK * 3], ys[GP5_BLOCK], ui[GP5_BLOCK];
@@ -120,6 +125,18 @@ static void fw_process(const int32_t *in, int32_t *out_left, int32_t *out_right)
             }
             u = ui;
         }
+        for (i = 0; i < 8; i++) {                  /* the gate listens to the guitar before the effects */
+            int32_t pk = 0;
+            for (int k = 0; k < 8; k++) { int32_t v = u[8 * i + k]; v = v < 0 ? -(v + 1) : v; if (v > pk) pk = v; }
+            lo[LW_PK + i] = pk;
+        }
+        if (fx_active()) {                         /* the bypass sound: they run on unheard (its layers don't), so that the
+                                                    * compressor doesn't start from nothing on the way back */
+            static int32_t unheard[GP5_BLOCK];
+            fx_run(u, fx_byp ? unheard : ui);
+            if (!fx_byp) u = ui;
+            fx_on = 1;
+        }
         su = p24_shift(u, GP5_BLOCK, 0, 1);
         p24_pack(u, GP5_BLOCK, &su, 1, &lo[LW_U]);
         lo[LW_DVALID] = 0;
@@ -131,14 +148,18 @@ static void fw_process(const int32_t *in, int32_t *out_left, int32_t *out_right)
             p24_pack(ys, GP5_BLOCK, &sy, 1, &lo[LW_YD]);
             lo[LW_DVALID] = 1;
         }
-        lo[LW_SHIFTS] = (int32_t)(su | sx[0] << 4 | sx[1] << 8 | sx[2] << 12 | sy << 16);
+        lo[LW_SHIFTS] = (int32_t)(su | sx[0] << 4 | sx[1] << 8 | sx[2] << 12 | sy << 16 | fx_byp << 20 | (uint32_t)(fx_on && !fx_byp) << 21 | (uint32_t)(fx.over != 0) << 22);
     }
     lo[LW_TAG] = (int32_t)blk;
     lo[LW_DSPCRC] = (int32_t)have_crc;
     lo[0] = (int32_t)MAGIC_D;
     cyc = GP5_CYCLE_COUNT() - t0;
     if (cyc > worst && blk > 100u) worst = cyc;
-    if (cyc > NAM_DSP_SLOW) slow++;                            /* over 95 %: at 50 its layers stop (silent) */
+    if ((blk & 4095u) == 0) fx_slow = 0;
+    if (cyc > NAM_DSP_SLOW) {                                  /* over 95 %: the effects go first (8 blocks within ~5 s) */
+        if (fx_on) { if (++fx_slow >= 8u) fx.over = 1; }
+        else slow++;                                           /* at 50 its layers stop (silent) */
+    }
     lo[LW_DSPCYC] = (int32_t)cyc;
     {   /* play: the control processor's gain (fades when switching captures), ramped over the block */
         int32_t g1 = have ? li[LW_GAIN] : 0, g0 = g_prev;

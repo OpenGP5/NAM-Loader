@@ -5,9 +5,9 @@
  * goes into the preset playing and is saved 2 s later. Captures and IRs are only files in their banks. A preset is on
  * or off: the foot switch steps through the ones that are on; choosing a capture or an IR for one turns it on.
  *
- *   turn PARA     in the tabs: move PRESET -> NAM -> IR -> TONE and show that page; on a focused page: return to tabs
+ *   turn PARA     in the tabs: move PRESET -> FX -> NAM -> IR -> TONE and show that page; on a focused page: return to tabs
  *   push PARA     in the tabs: focus the displayed page's settings; on NAM/IR/PRESET: open its bank; in a bank: choose;
- *                 on TONE: BACK returns to tabs, a setting push toggles adjustment
+ *                 on TONE and FX: BACK returns to tabs, a setting push toggles adjustment
  *   hold PARA     in the preset bank: turn the highlighted preset on or off
  *   foot switch   tap (on release): the next preset that is on; hold 0.5 s: bypass, with the tuner shown (OpenGP5
  *                 1.1), the guitar dry or muted (the BYPASS parameter); a press of either control ends it. In the
@@ -17,7 +17,7 @@
  * preset, or an IR for an amp elsewhere in the chain.
  *
  * Screen (160 x 80, yellow on near-black, the platform's sans font):
- *   header  PRESET / NAM / IR / TONE tabs (the active tab filled); temporary states show LOADING, NAMS, IRS,
+ *   header  PRESET / FX / NAM / IR / TONE tabs (the active tab filled); temporary states show LOADING, NAMS, IRS,
  *           PRESETS, BYPASS or save status
  *   name    the capture's name (NAM), the IR's (CAB) or the preset's (PRESET: its own, else "Preset n"), large; a
  *           name wider than the screen slides to its end and back
@@ -64,7 +64,8 @@ static unsigned ticks, browsing, browse_until, loading_until, show_empty_until, 
 static int cursor;
 static unsigned save_due, editing, edit_row, adjusting, edit_until;
 static unsigned page;                                /* 0 NAM, 1 CAB, 2 PRESET */
-static unsigned active_tab = 1u, nav_focus = 1u;     /* PRESET, NAM, IR, TONE; start focused on NAM */
+static unsigned active_tab = 1u, nav_focus = 1u;     /* PRESET, NAM, IR, TONE, FX (shown in tab_order); start focused on NAM */
+static const uint8_t tab_order[5] = { 0, 4, 1, 2, 3 };   /* on the screen, as the signal goes: PRESET, FX, NAM, IR, TONE */
 static unsigned blist;                               /* the list being browsed: 0 captures, 1 IRs (row 0: NONE in both), 2 presets */
 static unsigned note_until;                          /* a message in the header ("P3 ON") */
 static char note[12];
@@ -75,9 +76,14 @@ static int asked = -2;                               /* the slot last asked of a
 #define LV_OUT0 24u
 #define LV_IN0 24u
 static const uint8_t tid[TN] = { GP5_P_GATE, GP5_P_BASS, GP5_P_MID, GP5_P_TREBLE, GP5_P_OUTPUT, GP5_P_INPUT };
-static const uint8_t tmax[TN] = { NAM_GATE_MAX, NAM_EQ_MAX, NAM_EQ_MAX, NAM_EQ_MAX, 48, 36 };
 static const uint8_t trow[TN] = { 5, 0, 1, 2, 3, 4 };   /* the TONE page's rows, in signal order: input .. output */
-static void tone_get(uint8_t v[TN]) { for (unsigned i = 0; i < TN; i++) v[i] = (uint8_t)gp5_param(tid[i]); }
+/* the FX page (dsp/fx.h): the compressor and the overdrive before the model, in signal order */
+#define FN 8u
+#define SN 8u                                        /* the most settings a page has */
+static const uint8_t fid[FN] = { GP5_P_COMP, GP5_P_CREDUCT, GP5_P_CGAIN, GP5_P_CMODE, GP5_P_TS, GP5_P_TDRIVE, GP5_P_TTONE, GP5_P_TLEVEL };
+static int fx_page(void) { return active_tab == 4u; }
+static unsigned set_n(void) { return fx_page() ? FN : TN; }                    /* the page's settings; row 0 is BACK */
+static unsigned set_id(unsigned row) { return fx_page() ? fid[row - 1u] : tid[trow[row - 1u]]; }
 static void bypass_apply(void);
 static void sound_apply(void)                        /* the gate, EQ and output level to the audio (INPUT: the platform sends it to the DSP) */
 {
@@ -92,10 +98,9 @@ static void bypass_apply(void)                       /* the bypass sound's setti
                     (int)gp5_param(GP5_P_BINPUT) - (int)gp5_param(GP5_P_INPUT));
 }
 static void save_soon(void) { save_due = ticks + SAVE_TICKS; if (!save_due) save_due = 1; }
-static void tone_change(unsigned k, unsigned value)
+static void set_change(unsigned id, int value)       /* (clamped to its range; the platform sends the FX to the DSP) */
 {
-    value = value > tmax[k] ? tmax[k] : value;
-    if (gp5_param_set(tid[k], (int32_t)value)) { sound_apply(); save_soon(); }
+    if (gp5_param_set(id, value)) { if (!fx_page()) sound_apply(); save_soon(); }
 }
 static int slot_want(void) { int s = (int)gp5_param(GP5_P_SLOT) - 1; return nam_slot_ok(s) ? s : -1; }   /* (an empty slot: none, until a capture lands there) */
 static int ir_want(void) { int i = (int)gp5_param(GP5_P_IR) - 1; return nam_ir_ok(i) ? i : -1; }
@@ -140,6 +145,15 @@ static void preset_scan(unsigned n)
     if (!len) { pin[n].on = pin[n].slot = pin[n].ir = 0; return; }
     pin[n].on = rec_get(len, key_on, 1) != 0;        /* (no On: saved before 1.6, when every saved preset was in the round) */
     pin[n].slot = (uint8_t)rec_get(len, key_slot, 0); pin[n].ir = (uint8_t)rec_get(len, key_ir, 0);
+}
+/* A preset saved before the FX were there says nothing of them, and loading one leaves those of the preset before it
+ * playing: they go to their defaults (off) */
+static void preset_fx(unsigned n)
+{
+    unsigned len = rec_read(n);
+    if (!len) return;
+    for (unsigned id = GP5_P_COMP; id <= GP5_P_TLEVEL; id++)
+        if (rec_get(len, key_of(gp5_param_table[id].name), -1) < 0 && gp5_param_set(id, gp5_param_table[id].def)) save_soon();
 }
 static void presets_scan(void) { for (unsigned n = 0; n < NP; n++) preset_scan(n); }
 static int pcur(void) { int c = gp5_preset_current(); return c < 0 || c >= (int)NP ? 0 : c; }
@@ -296,6 +310,7 @@ int fw_param_text(unsigned id, int32_t v, char *t)  /* "Off", "-55 dB", "+3.0 dB
         t[n] = 0; return 1;
     }
     if (id == GP5_P_OUTPUT || id == GP5_P_INPUT) { half_db(t, (int)v - (int)(id == GP5_P_OUTPUT ? LV_OUT0 : LV_IN0)); return 1; }
+    if (id == GP5_P_CGAIN) { gp5_fmt(t, 16, v ? "+%ld dB" : "%ld dB", (long)v); return 1; }
     if (id == GP5_P_GATE && !v) { t[0] = 'O'; t[1] = 'f'; t[2] = 'f'; t[3] = 0; return 1; }
     if (id < GP5_P_GATE || id > GP5_P_TREBLE) return 0;
     d = id == GP5_P_GATE ? -(91 - (int)v) : (int)v - (int)NAM_EQ_FLAT;
@@ -324,13 +339,13 @@ void fw_para_click(void)
 {
     if (nav_focus) {
         nav_focus = 0u;
-        if (active_tab == 3u) {
+        if (active_tab >= 3u) {
             editing = 1u; adjusting = 0u; edit_row = 0u; edit_until = ticks + EDIT_TICKS;
         } else { select_tab(active_tab); open_bank(); }
         return;
     }
     if (editing) {
-        if (edit_row == 0u) { editing = adjusting = 0u; edit_row = 0u; nav_focus = 1u; active_tab = 3u; return; }
+        if (edit_row == 0u) { editing = adjusting = 0u; edit_row = 0u; nav_focus = 1u; return; }
         adjusting ^= 1u; edit_until = ticks + EDIT_TICKS; return;
     }
     if (!browsing) { open_bank(); return; }
@@ -363,18 +378,17 @@ void fw_para_turn(int detents)
     if (editing) {
         edit_until = ticks + EDIT_TICKS;
         if (adjusting) {
-            uint8_t v[TN]; int x;
-            unsigned k = trow[edit_row - 1u];
-            tone_get(v);
-            x = (int)v[k] + detents;
-            tone_change(k, x < 0 ? 0u : (unsigned)x);
-        } else edit_row = (unsigned)(((int)edit_row + detents) % (int)(TN + 1u) + (int)(TN + 1u)) % (TN + 1u);
+            unsigned id = set_id(edit_row);
+            set_change(id, (int)gp5_param(id) + detents);
+        } else { int n = (int)set_n() + 1; edit_row = (unsigned)(((int)edit_row + detents) % n + n) % (unsigned)n; }
         return;
     }
     if (!browsing) {
-        int tab = nav_focus ? (int)active_tab : (int)page_tab();
+        unsigned tab = nav_focus ? active_tab : page_tab();
+        int at = 0;
+        while (at < 4 && tab_order[at] != tab) at++;
         nav_focus = 1u;
-        select_tab((unsigned)((tab + detents) % 4 + 4) % 4u);
+        select_tab(tab_order[((at + detents) % 5 + 5) % 5]);
         return;
     }
     cursor = ((cursor + detents) % list_len() + list_len()) % list_len();
@@ -382,7 +396,7 @@ void fw_para_turn(int detents)
 }
 void fw_tick(void)                                   /* every 10 ms: the clock for this file */
 {
-    static int seen_preset = -2;
+    static int seen_preset = -2, seen_over;
     static unsigned seen_knob, last_knob;
     int got, s;
     ticks++;
@@ -397,15 +411,17 @@ void fw_tick(void)                                   /* every 10 ms: the clock f
     else nam_bypass_sound(0);                       /* the tuner closed (or never opened): the preset */
     if (browsing && (int)(ticks - browse_until) >= 0) { browsing = 0; focus_tabs(); }
     if (gp5_param(GP5_P_CAB) != nam_cab_is_on()) gp5_param_set(GP5_P_CAB, nam_cab_is_on());   /* (the IR may switch itself off) */
-    if (editing && (int)(ticks - edit_until) >= 0) { editing = 0; adjusting = 0; edit_row = 0u; nav_focus = 1u; active_tab = 3u; }
+    if (editing && (int)(ticks - edit_until) >= 0) { editing = 0; adjusting = 0; edit_row = 0u; nav_focus = 1u; }
     if (gp5_preset_current() != seen_preset) {      /* another preset (from here, or the computer's 7E 17) */
         seen_preset = gp5_preset_current();
         if (seen_preset >= 0) {                      /* (one saved before 1.6 has no On: on, and saved so) */
             preset_scan((unsigned)seen_preset);
             if (gp5_param_set(GP5_P_ON, pin[seen_preset].on)) save_soon();
+            preset_fx((unsigned)seen_preset);
         }
     }
     if (seen_preset >= 0) pin[seen_preset].on = (uint8_t)(gp5_param(GP5_P_ON) != 0);   /* (on / off from the computer) */
+    if (nam_fx_over() != seen_over) { seen_over = nam_fx_over(); if (seen_over) note_show("FX OFF: CPU"); }
     got = nam_poll();
     s = slot_want();                                 /* the preset's capture, or none */
     if (s != asked || (got >= 0 && got == s)) {      /* another one, or a new capture landed in its slot */
@@ -437,22 +453,22 @@ static void num2(char *p, int v) { p[0] = (char)('0' + v / 10 % 10); p[1] = (cha
 
 static void draw_tabs(void)
 {
-    static const char *const labels[4] = { "PRESET", "NAM", "IR", "TONE" };
+    static const char *const labels[5] = { "PRESET", "FX", "NAM", "IR", "TONE" };   /* as tab_order */
     const gp5_font_t *f = &gp5_font_sans_12;
     const int outer = 3;
-    int widths[4], total = 0;
-    for (unsigned i = 0; i < 4u; i++) { widths[i] = gp5_text_width(f, labels[i]) + 6; total += widths[i]; }
-    int gap = (W - 2 * outer - total) / 3;
+    int widths[5], total = 0;
+    for (unsigned i = 0; i < 5u; i++) { widths[i] = gp5_text_width(f, labels[i]) + 4; total += widths[i]; }
+    int gap = (W - 2 * outer - total) / 4;
     int x = outer;
-    for (unsigned i = 0; i < 4u; i++) {
-        int active = i == active_tab;
+    for (unsigned i = 0; i < 5u; i++) {
+        int active = tab_order[i] == active_tab;
         rgb_t color = active ? ONYEL : DIM;
         if (active) {
             box(x, 0, widths[i], HEAD_H - 1, YELLOW);
             box(x, HEAD_H - 2, 1, 1, BG);
             box(x + widths[i] - 1, HEAD_H - 2, 1, 1, BG);
         }
-        text(x + 3, 12, f, labels[i], color);
+        text(x + 2, 12, f, labels[i], color);
         x += widths[i] + gap;
     }
 }
@@ -463,7 +479,7 @@ static void draw_head(unsigned mode)                 /* mode: 0 play, 1 bypass, 
     const gp5_font_t *f = &gp5_font_sans_12;
     bh = HEAD_H; fill(BG);
     if (mode == 4 && editing) {
-        text(MARGIN, 12, f, "TONE", YELLOW);
+        text(MARGIN, 12, f, !fx_page() ? "TONE" : nam_fx_over() ? "FX OFF: CPU" : "FX", YELLOW);
     } else if (mode == 0 || mode == 4 || mode == 6) {
         draw_tabs();
     } else if (mode == 5) {                          /* "P3 ON", "none on" */
@@ -623,7 +639,7 @@ static void tone_text(char *b, unsigned k, unsigned v)   /* "OFF", "-55 dB", "+3
     if (a >= 10) b[n++] = (char)('0' + a / 10);
     b[n++] = (char)('0' + a % 10); b[n++] = ' '; b[n++] = 'd'; b[n++] = 'B'; b[n] = 0;
 }
-static unsigned tone_top(void) { return edit_row < 4u ? 0u : edit_row - 3u; }   /* the first row shown (4 fit) */
+static unsigned tone_top(void) { return edit_row < 3u ? 0u : edit_row - 2u; }   /* the first row shown (3 fit whole, and part of a 4th) */
 static void draw_volume_overlay(void)
 {
     char val[8];
@@ -776,13 +792,19 @@ static const uint8_t back_icon[BACK_N * BACK_N] = {   /* IconPark Solid "back" b
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
-static void draw_tone_row(unsigned strip, const uint8_t v[TN])
+static void draw_switch(int x, int y, int on, int lit)  /* an off / on (or A / B) switch, centred at x */
 {
+    box(x - 13, 9 - y, 26, 14, lit ? YELLOW : DIM); box(x - 14, 11 - y, 28, 10, lit ? YELLOW : DIM);
+    box(on ? x + 1 : x - 11, 11 - y, 10, 10, lit ? ONYEL : INK);
+}
+static void draw_tone_row(unsigned strip, const uint8_t v[SN])
+{
+    static const char *const flab[FN] = { "COMP", "REDUCT", "GAIN", "MODE", "TS9", "DRIVE", "TONE", "LEVEL" };
     static const char *const lab[TN] = { "GATE", "BASS", "MID", "TREBLE", "OUT", "INPUT" };
     const gp5_font_t *f = &gp5_font_sans_12;
     int y = (int)strip * TROW_H;
     bh = TROW_H; fill(BG);
-    for (unsigned col = 0; col < 4u && tone_top() + col <= TN; col++) {
+    for (unsigned col = 0; col < 4u && tone_top() + col <= set_n(); col++) {
         unsigned row = tone_top() + col;
         int x = 23 + (int)col * 46, sel = editing && row == edit_row;
         int label_w = 46, label_x = x - label_w / 2;
@@ -795,14 +817,19 @@ static void draw_tone_row(unsigned strip, const uint8_t v[TN])
                 for (int i = 0; i < BACK_N; i++) tone_blend(ix + i, iy + j - y, sel ? YELLOW : INK, back_icon[j * BACK_N + i]);
             }
         } else {
-            unsigned k = trow[row - 1u];
-            int min = gp5_param_table[tid[k]].min, max = gp5_param_table[tid[k]].max;
-            int neutral = gp5_param_table[tid[k]].def;
-            char val[12];
-            label = lab[k];
-            tone_text(val, k, v[k]);
+            unsigned fx = (unsigned)fx_page(), k = fx ? row - 1u : trow[row - 1u], id = set_id(row);
+            int min = gp5_param_table[id].min, max = gp5_param_table[id].max;
+            int neutral = fx ? min : gp5_param_table[id].def, sw = fx && max == 1;
+            char val[16];
+            label = fx ? flab[k] : lab[k];
+            if (!fx) tone_text(val, k, v[k]);
+            else if (id == GP5_P_CMODE) gp5_fmt(val, sizeof val, v[k] ? "LIMIT" : "COMP");
+            else if (sw) gp5_fmt(val, sizeof val, v[k] ? "ON" : "OFF");
+            else if (!fw_param_text(id, v[k], val)) gp5_fmt(val, sizeof val, "%u", (unsigned)v[k]);
             text(x - gp5_text_width(f, val) / 2, 45 - y, f, val, INK);
-            if (strip < 2u && k != 0u) {
+            if (sw) {
+                if (strip < 2u) draw_switch(x, y, v[k], v[k] && id != GP5_P_CMODE);
+            } else if (strip < 2u && !fx && k != 0u) {
                 tone_knob(x, y - 1, v[k], min, max, neutral);
             } else if (strip < 2u) {
                 int pos = 30 - ((int)v[k] - min) * 28 / (max - min);
@@ -854,12 +881,12 @@ int fw_draw(int force)
     }
     unsigned noted = (int)(ticks - note_until) < 0, on = noted << 8, k;
     unsigned volume_active = volume_until && (int)(ticks - volume_until) < 0;
-    unsigned mode = volume_active ? 8u : editing ? 4u : browsing ? 3u : noted ? 5u : active_tab == 3u ? 4u
+    unsigned mode = volume_active ? 8u : editing ? 4u : browsing ? 3u : noted ? 5u : active_tab >= 3u ? 4u
                   : (nam_busy() || (int)(ticks - loading_until) < 0) ? 2u : nam_bypass ? 1u
                   : nav_focus && (active_tab == 1u || active_tab == 2u) ? 6u : 0u;
     unsigned cur = (unsigned)(nam_current() + 1) | (unsigned)(nam_ir_current() + 1) << 8 | page << 16 | blist << 18
                  | (unsigned)nam_cab_is_on() << 20 | (unsigned)(gp5_preset_current() + 1) << 21
-                 | active_tab << 25 | nav_focus << 27,
+                 | active_tab << 25 | nav_focus << 28 | (unsigned)nam_fx_over() << 29,
              emp = (int)(ticks - show_empty_until) < 0;
     for (k = 0; k < NP; k++) on |= (unsigned)pin[k].on << k;   /* (and a note in the header) */
     if (mode == 8u) {
@@ -880,11 +907,11 @@ int fw_draw(int force)
     }
     if (mode == 4) {
         static unsigned sh_adj = 99, next;
-        uint8_t v[TN]; uint32_t key;
-        tone_get(v);
+        uint8_t v[SN] = { 0 }; uint32_t key;
+        for (k = 0; k < set_n(); k++) v[k] = (uint8_t)gp5_param(fx_page() ? fid[k] : tid[k]);
         key = 2166136261u;
-        for (k = 0; k < TN; k++) key = (key ^ v[k]) * 16777619u;
-        key ^= tone_top() << 28 ^ editing << 27;
+        for (k = 0; k < SN; k++) key = (key ^ v[k]) * 16777619u;
+        key ^= (uint32_t)fx_page() << 26 ^ tone_top() << 28 ^ editing << 27;
         if (key != sh_tone || adjusting != sh_adj || edit_row != sh_cursor) {
             sh_adj = adjusting; sh_tone = key; sh_cursor = edit_row; next = 0;
         }

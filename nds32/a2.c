@@ -69,6 +69,8 @@ void nam_out_level(uint8_t v)
 static tone_t tone_b;
 static volatile int32_t outb_q16 = 65536, inb_q16 = 65536;
 static volatile uint32_t byp_want;
+static volatile uint32_t fx_over;                    /* the DSP's effects are off for lack of time (dsp/fx.h) */
+int nam_fx_over(void) { return (int)fx_over; }
 static uint32_t byp_on, byp_g = 65536;               /* the sound playing (bypass or not) and its fade, Q16 */
 static int32_t db_q16(float db) { return (int32_t)(65536.0f * expf(db * 0.115129255f) + 0.5f); }
 void nam_bypass_sound(int on) { byp_want = on == 2 ? 2u : on != 0; }   /* (main loop: called every tick) */
@@ -254,10 +256,12 @@ static void on_block(const int32_t *in, int32_t *out)
     static int32_t ys[A2R_BLOCK];
     static int32_t uu[A2R_BLOCK], xx[A2R_BLOCK * A2R_C], yd[A2R_BLOCK];
     uint32_t t0 = __nds32__mfsr(NDS32_SR_PFMC0), t, i, pk = in_peak;
-    uint32_t d, g_was = byp_g;                       /* (the fade: from g_was to byp_g across this block, a step a sample) */
+    uint32_t fx_ran = 0, d, g_was = byp_g;                       /* (the fade: from g_was to byp_g across this block, a step a sample) */
     if (byp_on != byp_want) {                         /* the bypass sound comes or goes: out, switch, back in */
         if (!byp_g) byp_on = byp_want;                 /* (faded all the way out in the block before: switch, silent) */
         else byp_g = byp_g > 65536u / BYP_FADE ? byp_g - 65536u / BYP_FADE : 0;
+    } else if (!byp_g && ((uint32_t)in[0] != MAGIC_D || (((uint32_t)in[LW_SHIFTS] >> 20) & 1u) != (byp_on != 0))) {
+        /* silent until the DSP's effects are off (or back on): its blocks are a few behind */
     } else if (byp_g < 65536u) byp_g = byp_g + 65536u / BYP_FADE < 65536u ? byp_g + 65536u / BYP_FADE : 65536u;
     d = dry | byp_on;
     if (st == ST_LOAD || (uint32_t)in[0] != MAGIC_D || (nam_bind && !d)) { nam_lost++; out[0] = 0; return; }
@@ -265,6 +269,7 @@ static void on_block(const int32_t *in, int32_t *out)
         uint32_t s = (uint32_t)in[LW_SHIFTS];
         unsigned su = s & 15u, sx[3] = { (s >> 4) & 15u, (s >> 8) & 15u, (s >> 12) & 15u }, sy = (s >> 16) & 15u;
         p24_unpack(in + LW_U, A2R_BLOCK, &su, 1, uu);
+        fx_over = (s >> 22) & 1u; fx_ran = (s >> 21) & 1u;
         gp5_tuner_listen(uu, A2R_BLOCK);              /* (only while the tuner is shown with our sound, OpenGP5 1.2) */
         if (in[LW_DVALID] && !d) { p24_unpack(in + LW_X, A2R_BLOCK * A2R_C, sx, 3, xx); p24_unpack(in + LW_YD, A2R_BLOCK, &sy, 1, yd); }
     }
@@ -329,7 +334,11 @@ static void on_block(const int32_t *in, int32_t *out)
         }
         nam_lv[1] = pm;
     }
-    tone_gate(&tone, uu, ys, A2R_BLOCK);                 /* the gate: listens to the input, turns the model down */
+    if (fx_ran) {                                        /* the gate: listens to the input, turns the model down */
+        static int32_t det[A2R_BLOCK];                   /* (with the DSP's effects on, to the guitar before them) */
+        for (i = 0; i < A2R_BLOCK; i++) det[i] = in[LW_PK + i / 8u];
+        tone_gate(&tone, det, ys, A2R_BLOCK);
+    } else tone_gate(&tone, uu, ys, A2R_BLOCK);
     if (cab_on && cab_ready) {
         uint32_t tc = __nds32__mfsr(NDS32_SR_PFMC0);                         /* the cab IR */
         cabq_run(&cab, ys, out + LW_Y);
@@ -363,7 +372,7 @@ finished:
     else if (t > NAM_CTL_SLOW) nam_slow++;             /* too slow without it: keep USB and the screen alive, stop the model */
     if (nam_blocks > 100 && t > nam_a2_worst) nam_a2_worst = t;
     out[LW_RTAG] = in[LW_TAG];
-    out[LW_FLAGS] = (int32_t)((nam_bypass & 1u) | 2u | d << 2);
+    out[LW_FLAGS] = (int32_t)((nam_bypass & 1u) | 2u | d << 2 | (uint32_t)(byp_on != 0) << 3);
     out[LW_SEQ] = (int32_t)(nam_blocks + 1u);          /* the DSP counts repeats / skips */
     out[LW_CTLCYC] = (int32_t)t;
     out[LW_CAPCRC] = d ? 0 : (int32_t)cap.crc;

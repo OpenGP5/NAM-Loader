@@ -14,10 +14,12 @@
  *     [0] MAGIC_D, [1] tag n, [2] the checksum of the capture the DSP holds (0 = none), [3] 1 when the blocks below
  *     are valid for it, [4] DSP cycles, [5] shifts: u | x channel 0 << 4 | 1 << 8 | 2 << 12 | y << 16,
  *     [6..53] guitar input u(n) (64 values; every layer mixes it in), [54..197] the residual stream out of layer
- *     A2_SPLIT-1 (192 values, rows of 3), [198..245] the DSP's share of the output (64 values)
+ *     A2_SPLIT-1 (192 values, rows of 3), [198..245] the DSP's share of the output (64 values), [246..253] the largest
+ *     |guitar| of each 8 samples before the effects (dsp/fx.h), for the gate. In [5] also: bit 20 the effects are held
+ *     off for the bypass sound (flags bit 3, answered), bit 21 they ran on this block, bit 22 off for lack of time
  *   control processor -> DSP:
  *     [0] MAGIC_N, [1..64] the output (Q31, cab IR applied), [65] the tag of the input it belongs to,
- *     [66] flags: bit 0 bypass, bit 1 valid, [67] sequence number, [68] its cycles for the block,
+ *     [66] flags: bit 0 bypass, bit 1 valid, bit 2 no capture, bit 3 the bypass sound (no effects), [67] sequence number, [68] its cycles for the block,
  *     [69] the checksum of the capture it runs, [70] output gain (Q16; the DSP ramps to it over the block),
  *     [71..75] the cab IR's cycles and state (LW_CAB)
  *
@@ -44,6 +46,7 @@
 #define LW_U       6             /* 48 words packed */
 #define LW_X       54            /* 144 words packed */
 #define LW_YD      198           /* 48 words packed */
+#define LW_PK      246           /* 8 words: the guitar's peaks before the effects */
 /* control processor -> DSP */
 #define LW_Y       1
 #define LW_RTAG    65
